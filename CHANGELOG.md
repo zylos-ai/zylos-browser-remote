@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Pass through the extension's `TASK_START_CONTROL_LOST` (zylos-browser-extension
+  #53) with a "Task did not start" reason instead of the generic
+  `TASK_START_ERROR`: Chrome ended control of the new URL start tab and the
+  extension could not reattach. Before, the extension reported this case as
+  `TASK_START_REVOKED`, which told the Agent the browser user had refused.
+
 ## [0.13.0] - 2026-11-27
 
 Upgrade together with zylos-browser-extension 0.19.0 (current-tab task start and

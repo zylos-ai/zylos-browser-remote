@@ -10,8 +10,9 @@ export const CURRENT_TAB_TARGET = "current-tab";
 // answers, so the default leaves room for a slow page on top of that.
 export const TASK_START_TIMEOUT_MS = 20000;
 
-// Definite refusals: the extension took no page control and created no task.
-// Each says why, so the Agent can tell the user without guessing.
+// Definite outcomes where no task started. Each says why, so the Agent can tell
+// the user without guessing. Except TASK_START_CONTROL_LOST (the URL start tab is
+// left open), the extension took no page control and opened nothing that remains.
 export const TASK_START_NOT_STARTED = {
   TASK_START_PAGE_TIMEOUT: "the start page did not load and its tab was closed",
   PAGE_UNAVAILABLE: "the start page did not load and its tab was closed",
@@ -21,6 +22,9 @@ export const TASK_START_NOT_STARTED = {
   TASK_START_PAGE_NOT_READY: "the current tab is still loading or could not be read yet",
   TASK_START_TAB_CLOSED: "the current tab was closed before the task started",
   TASK_START_PAGE_CHANGED: "the current tab navigated, reloaded or moved before the task started",
+  // Extension issue #53: Chrome detached the debugger (target_closed), typically
+  // because another extension embedded its frame; this is not a user refusal.
+  TASK_START_CONTROL_LOST: "Chrome ended browser control of the new task tab (debugger detached, not a refusal by the browser user) and the extension could not reattach; the tab was left open",
 };
 
 export function taskStartParams(body) {
