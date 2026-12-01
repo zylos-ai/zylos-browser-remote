@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Resume the page an earlier task of the same conversation left open
+  (zylos-browser-extension #55): `scripts/task-start.js` / `POST /task/start`
+  accept `"target":"task-page"` with a `conversation` label and an optional
+  `pageRef`, and the new `scripts/task-pages.js` / `POST /task/pages` lists that
+  conversation's recent task pages (title, URL, state). The relay forwards only
+  a one-way digest of the label. Requires an extension advertising
+  `agent-task-page-v1`; otherwise task-page starts are refused with
+  `TASK_START_TASK_PAGE_UNSUPPORTED`, listing with `TASK_PAGES_UNSUPPORTED`, and
+  `conversation` is dropped from URL/current-tab starts so they work as before.
+  New refusal `TASK_START_NO_TASK_PAGE`; closed/changed/restricted pages reuse
+  the current-tab codes with wording for the previous page.
+
+### Changed
+- Agent guidance (#45): a follow-up in the same job continues on the page that
+  job already has open, even if the user restates the site name or URL. Resume
+  it with `task-page` (or current-tab when the user is evidently on it), ask
+  when the page or intent is unclear, never take over an unrelated current tab
+  and never silently reopen the same URL. A new URL tab is for independent
+  tasks or an explicit request.
+
 ### Fixed
 - Pass through the extension's `TASK_START_CONTROL_LOST` (zylos-browser-extension
   #53) with a "Task did not start" reason instead of the generic

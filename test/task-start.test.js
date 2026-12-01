@@ -7,8 +7,10 @@ import { AgentLane } from "../src/lib/agent-lane.js";
 import { digest, keyIdOf } from "../src/lib/keys.js";
 import { createClient } from "../scripts/relay-client.js";
 import { parseTaskStart, startTask } from "../scripts/task-start.js";
+import { parseTaskPages, listTaskPages } from "../scripts/task-pages.js";
 import {
   taskStartParams, taskStartResult, TASK_START_CAPABILITY, TASK_START_CURRENT_TAB_CAPABILITY, TASK_START_TIMEOUT_MS,
+  TASK_START_TASK_PAGE_CAPABILITY, conversationKey, taskPagesParams, taskPagesResult,
 } from "../src/lib/task-start.js";
 
 const key = "ab".repeat(32);
@@ -207,4 +209,152 @@ test("current-tab refusals say the task did not start and why", async t => {
     assert.doesNotMatch(JSON.stringify(response), /private sentinel/);
   }
   assert.equal(frames.length, Object.keys(reasons).length);
+});
+
+// Previous task pages (extension #55, remote #45).
+const conversation = "lark:oc_0123456789";
+const conversationHash = conversationKey(conversation);
+const pageA = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const pageC = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+const resume = { endpoint, requestId, prompt: "Fill in the remaining two fields", target: "task-page", conversation };
+const resumeCaps = [TASK_START_CAPABILITY, TASK_START_CURRENT_TAB_CAPABILITY, TASK_START_TASK_PAGE_CAPABILITY];
+
+test("conversation labels are forwarded only as a stable one-way digest", () => {
+  assert.match(conversationHash, /^[0-9a-f]{32}$/);
+  assert.equal(conversationKey(conversation), conversationHash);
+  assert.notEqual(conversationKey("lark:oc_other"), conversationHash);
+  for (const bad of ["", " ", "x".repeat(513), "a\nb", 7, null]) assert.throws(() => conversationKey(bad));
+  const forwarded = taskStartParams({ ...body, conversation });
+  assert.deepEqual(forwarded, { requestId, prompt: body.prompt, url: body.url, conversation: conversationHash });
+  assert.doesNotMatch(JSON.stringify(forwarded), /oc_0123456789/);
+  assert.deepEqual(taskStartParams({ ...currentTab, conversation }).conversation, conversationHash);
+});
+
+test("task-page target needs the conversation and accepts only an exact pageRef", () => {
+  assert.deepEqual(taskStartParams(resume),
+    { requestId, prompt: resume.prompt, target: "task-page", conversation: conversationHash });
+  assert.deepEqual(taskStartParams({ ...resume, pageRef: pageA.toUpperCase() }).pageRef, pageA);
+  for (const change of [{ conversation: undefined }, { pageRef: "A" }, { pageRef: 3 }, { url: body.url },
+    { tabId: 3 }, { title: "form" }]) {
+    assert.throws(() => taskStartParams({ ...resume, ...change }));
+  }
+  // pageRef only belongs to a task-page start.
+  assert.throws(() => taskStartParams({ ...currentTab, pageRef: pageA }));
+  assert.throws(() => taskStartParams({ ...body, pageRef: pageA }));
+  assert.deepEqual(parseTaskStart([endpoint, requestId],
+    JSON.stringify({ prompt: resume.prompt, target: "task-page", conversation, pageRef: pageA })),
+  { ...resume, pageRef: pageA });
+});
+
+test("task-page start is forwarded once with the hashed conversation", async t => {
+  const { client, frames } = await setup(t, () => result, resumeCaps);
+  assert.deepEqual(await startTask({ ...resume, pageRef: pageA }, client), { ok: true, endpointId: endpoint, ...result });
+  assert.equal(frames.length, 1);
+  assert.deepEqual(frames[0].params,
+    { requestId, prompt: resume.prompt, target: "task-page", conversation: conversationHash, pageRef: pageA });
+});
+
+test("older extensions: task-page is refused locally, conversation is dropped from other starts", async t => {
+  const { client, frames } = await setup(t, () => result, [TASK_START_CAPABILITY, TASK_START_CURRENT_TAB_CAPABILITY]);
+  const response = await client.taskStart(resume);
+  assert.equal(response.status, 409);
+  assert.equal(response.body.code, "TASK_START_TASK_PAGE_UNSUPPORTED");
+  assert.match(response.body.message, /Do not open the same URL again/);
+  assert.equal(frames.length, 0);
+  // The extension's strict schema would reject the field, so it is not sent.
+  assert.equal((await startTask({ ...body, conversation }, client)).ok, true);
+  assert.deepEqual(frames[0].params, { requestId, prompt: body.prompt, url: body.url });
+  assert.equal((await startTask({ ...currentTab, requestId: taskId, conversation }, client)).ok, false);
+  assert.deepEqual(frames[1].params, { requestId: taskId, prompt: currentTab.prompt, target: "current-tab" });
+  // A new extension gets the conversation on ordinary starts so their pages are recorded.
+});
+
+test("a new extension receives the conversation on url and current-tab starts", async t => {
+  const { client, frames } = await setup(t, frame => ({ ...result, requestId: frame.params.requestId }), resumeCaps);
+  await startTask({ ...body, conversation }, client);
+  await startTask({ ...currentTab, requestId: taskId, conversation }, client);
+  assert.equal(frames[0].params.conversation, conversationHash);
+  assert.equal(frames[1].params.conversation, conversationHash);
+});
+
+test("task-page refusals say the task did not start and name the previous page", async t => {
+  let code;
+  const { client, frames } = await setup(t, (frame, ws) => {
+    ws.send(JSON.stringify({ type: "error", id: frame.id, code, message: "private sentinel" }));
+  }, resumeCaps);
+  const reasons = {
+    TASK_START_NO_TASK_PAGE: /no recorded task page/,
+    TASK_START_TAB_CLOSED: /previous task page was closed/,
+    TASK_START_PAGE_CHANGED: /previous task page was reloaded, navigated/,
+    TASK_START_PAGE_RESTRICTED: /previous task page is now/,
+    TASK_START_SITE_DENIED: /previous task page's site/,
+    TASK_START_PAGE_NOT_READY: /previous task page could not be read/,
+    // Extension #53's code is a definite not-started outcome for every target.
+    TASK_START_CONTROL_LOST: /not a refusal by the browser user/,
+  };
+  for (const [expected, reason] of Object.entries(reasons)) {
+    code = expected;
+    const response = await client.taskStart(resume);
+    assert.equal(response.body.code, expected);
+    assert.match(response.body.message, /^Task did not start: /);
+    assert.match(response.body.message, reason);
+    assert.doesNotMatch(JSON.stringify(response), /private sentinel/);
+  }
+  assert.equal(frames.length, Object.keys(reasons).length);
+});
+
+const listed = {
+  pages: [
+    { pageRef: pageC, url: "https://search.example/?q=x", title: "Search results", operatedAt: 2000, state: "available" },
+    { pageRef: pageA, url: "https://forms.example/apply", title: "Application form", operatedAt: 1000, state: "available" },
+  ],
+};
+
+test("task pages: strict params, bounded result and CLI parsing", () => {
+  assert.deepEqual(taskPagesParams({ endpoint, conversation }), { conversation: conversationHash });
+  for (const bad of [{ endpoint }, { endpoint: keyIdOf(key), conversation }, { endpoint, conversation, extra: 1 }]) {
+    assert.throws(() => taskPagesParams(bad));
+  }
+  assert.deepEqual(taskPagesResult(listed).pages[1],
+    { pageRef: pageA, title: "Application form", url: "https://forms.example/apply",
+      operatedAt: new Date(1000).toISOString(), state: "available" });
+  for (const change of [{ state: "open" }, { pageRef: "x" }, { title: "x".repeat(301) }, { tabId: 3 }, { operatedAt: -1 }]) {
+    assert.throws(() => taskPagesResult({ pages: [{ ...listed.pages[0], ...change }] }));
+  }
+  assert.throws(() => taskPagesResult({ pages: Array(6).fill(listed.pages[0]) }));
+  assert.throws(() => taskPagesResult({ ...listed, extra: true }));
+  assert.deepEqual(parseTaskPages([endpoint, conversation]), { endpoint, conversation });
+  assert.throws(() => parseTaskPages([endpoint]));
+});
+
+test("task pages are listed through the relay with the hashed conversation", async t => {
+  const { client, frames } = await setup(t, () => listed, resumeCaps);
+  const response = await listTaskPages({ endpoint, conversation }, client);
+  assert.equal(response.ok, true);
+  assert.deepEqual(response.pages.map(page => page.title), ["Search results", "Application form"]);
+  assert.equal(frames.length, 1);
+  assert.equal(frames[0].method, "task.pages");
+  assert.deepEqual(frames[0].params, { conversation: conversationHash });
+});
+
+test("task pages: unsupported browsers, refusals and malformed answers", async t => {
+  const old = await setup(t, () => listed, [TASK_START_CAPABILITY]);
+  assert.equal((await listTaskPages({ endpoint, conversation }, old.client)).code, "TASK_PAGES_UNSUPPORTED");
+  assert.equal(old.frames.length, 0);
+});
+
+test("task pages: extension refusal codes are bounded", async t => {
+  let answer;
+  const { client } = await setup(t, (frame, ws) => {
+    if (answer.code) ws.send(JSON.stringify({ type: "error", id: frame.id, code: answer.code, message: "private sentinel" }));
+    else return answer.result;
+  }, resumeCaps);
+  answer = { code: "TASK_START_DISABLED" };
+  assert.equal((await listTaskPages({ endpoint, conversation }, client)).code, "TASK_START_DISABLED");
+  answer = { code: "WEIRD" };
+  const weird = await listTaskPages({ endpoint, conversation }, client);
+  assert.equal(weird.code, "TASK_PAGES_FAILED");
+  assert.doesNotMatch(JSON.stringify(weird), /private sentinel/);
+  answer = { result: { pages: [{ ...listed.pages[0], state: "open" }] } };
+  assert.equal((await listTaskPages({ endpoint, conversation }, client)).code, "BAD_TASK_PAGES_RESPONSE");
 });

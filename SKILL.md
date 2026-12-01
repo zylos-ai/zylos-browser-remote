@@ -11,7 +11,9 @@ description: >-
   Online is not identity or consent; never bypass site denial, Stop or
   revocation. Discover first; start with scripts/task-start.js only with a
   confirmed browser mapping, task authority, a target (the user's current
-  tab or a URL) and browser-owner session permission. Follow supplied decision/reply commands and verify
+  tab, the page an earlier task of this conversation left open, or a URL) and
+  browser-owner session permission. A follow-up in the same job continues on
+  its existing page, even if the user restates the site or URL. Follow supplied decision/reply commands and verify
   outcomes. For how-to questions, answer and offer help without assuming
   permission to change the page. The extension executes browser tools. Cannot
   download files or capture encrypted video streams; offer alternatives.
@@ -112,8 +114,9 @@ change its permission, or mint a connection key to bypass a refusal.
 
 When the owner has enabled agent task starts in the extension, use
 `node scripts/task-start.js <exact-endpoint> <requestId> < request.json`.
-The JSON must contain only `prompt` (nonblank, at most 8000 characters) and
-exactly one target:
+The JSON contains `prompt` (nonblank, at most 8000 characters), exactly one
+target, and `conversation` (see "Follow-ups in the same job"); `pageRef` is
+allowed only with `"target":"task-page"`:
 
 - `"target":"current-tab"` works on the tab the browser user has in front of
   them (active tab of the focused normal window) without opening or reloading
@@ -122,23 +125,76 @@ exactly one target:
   would lose (logged-in or multi-step session, half-filled form, uploads).
   Requires the capability `agent-task-current-tab-v1`; without it the relay
   refuses with TASK_START_CURRENT_TAB_UNSUPPORTED.
+- `"target":"task-page"` resumes a page an earlier task of this same
+  conversation operated, even after the user switched to another tab: the same
+  document with its unsaved input, not activated, reloaded or reopened, and the
+  user's current tab is not touched. Requires `conversation` and the capability
+  `agent-task-page-v1` (otherwise TASK_START_TASK_PAGE_UNSUPPORTED). Without
+  `pageRef` it picks the most recently operated page; with a `pageRef` from
+  `scripts/task-pages.js` it picks exactly that page.
 - `url` (HTTP(S), at most 4096 characters, no credentials or whitespace) opens
-  a new task tab. Choose it when the user names a site or page, or the task does
-  not depend on their current tab.
+  a new task tab. Choose it for an independent new task, when the user asks for
+  a new page, or when the task does not depend on any page already open.
 
 Decide from the conversation; the extension does not ask the browser user to
-confirm the tab again. Use the exact composite endpoint from status and a fresh
+confirm the tab again. Follow-ups that continue an earlier job follow the rules
+below. Use the exact composite endpoint from status and a fresh
 lowercase UUID v4 request ID. Both targets require the browser capability
 `agent-task-start-v1`. The extension checks permission, site access rules and
 restricted pages (browser pages, Chrome Web Store, private windows) on the
-target, then follows the ordinary C4 decision flow; for a current-tab start take
-control with `use-current-tab` and the supplied `contextId`. A refused
-current-tab start (TASK_START_NO_TAB, TASK_START_PAGE_RESTRICTED,
-TASK_START_SITE_DENIED, TASK_START_PAGE_NOT_READY, TASK_START_TAB_CLOSED,
-TASK_START_PAGE_CHANGED) did not start and opened nothing: report the reason and
-do not substitute a URL start on your own. TASK_START_CONTROL_LOST means Chrome
-ended control of the new URL start tab (not a browser user refusal) and the task
-did not start; the tab stays open. Acceptance (`started` or `existing`)
+target, then follows the ordinary C4 decision flow; for a current-tab or
+task-page start take control with `use-current-tab` and the supplied
+`contextId`. A refused current-tab or task-page start (TASK_START_NO_TAB,
+TASK_START_NO_TASK_PAGE, TASK_START_PAGE_RESTRICTED, TASK_START_SITE_DENIED,
+TASK_START_PAGE_NOT_READY, TASK_START_TAB_CLOSED, TASK_START_PAGE_CHANGED) did
+not start and opened nothing: report the reason and do not substitute another
+target on your own.
+TASK_START_CONTROL_LOST means Chrome ended control of the new URL start tab
+(not a browser user refusal) and the task did not start; the tab stays open.
+
+### Follow-ups in the same job
+
+Judge from the conversation whether a new instruction continues the same job
+("continue", "fill in the remaining two", "接着做", "把剩下的填完", "go back to
+the form"). It does not have to name a tab. Restating the site name, page name
+or URL is not by itself a new task: "finish the rest on example.com" after a
+task on example.com is a continuation. A continuation reuses the page the job
+already has open; a new URL tab would lose its unsaved form, scroll position
+and other state.
+
+- Task still running: merge the instruction into it (C4 input / its
+  replyCommands); never start another task.
+- Ended task, browser has `agent-task-page-v1`: start with
+  `"target":"task-page"` and the same `conversation`. "Continue" without a
+  named page uses no `pageRef` (the most recently operated page). When the
+  user names an earlier page ("back to the form page"), run
+  `node scripts/task-pages.js <endpoint> '<conversation>'` and pass the one
+  matching page's `pageRef`; pages are listed newest first with title, URL
+  and `state` (`available`, `closed`, `changed`, `unavailable`). If several
+  pages match, none matches, or the match is not `available`, ask the user
+  which page they mean instead of guessing.
+- Ended task, older browser: use `"target":"current-tab"` only when the user
+  is evidently still on that page ("this page", "I'm on it"); otherwise ask
+  them to bring the page to the front and confirm.
+- Refused (TASK_START_NO_TASK_PAGE, TASK_START_TAB_CLOSED,
+  TASK_START_PAGE_CHANGED, restricted or denied): tell the user the specific
+  reason and let them choose (bring a page forward, start over in a new tab,
+  stop). Never take over the unrelated tab they are on now, and never silently
+  open the same URL again as a substitute.
+
+Open a new tab by URL only for an independent task or when the user explicitly
+asks for a new page or a fresh start. When the context does not show whether
+the instruction continues the earlier job or which page it means, ask.
+
+Always send `conversation` on every start for a chat: a stable label of the
+originating conversation, identical for all its starts and follow-ups, such as
+the channel plus chat ID from its reply route (`lark:oc_123`, `telegram:42`).
+At most 512 characters, no control characters, no message text. The relay
+forwards only a one-way digest, so the browser never learns the chat; the
+extension records the pages that conversation's tasks operate (up to five, in
+session memory, cleared on browser restart or when the owner turns off agent
+task starts). An extension without `agent-task-page-v1` starts normally and
+records nothing. Acceptance (`started` or `existing`)
 is not completion.
 
 URL start pages must load quickly: the extension abandons a start whose page has not

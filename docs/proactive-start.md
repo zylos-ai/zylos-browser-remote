@@ -97,8 +97,11 @@ Do not alter services, keys or permissions as a workaround.
 
 ## Choose The Target And Start Once
 
-`task-start.js` starts the task on one of two targets. Decide from the
-conversation; the extension does not ask the browser user again:
+`task-start.js` starts the task on one of three targets. Decide from the
+conversation; the extension does not ask the browser user again. First decide
+whether the request continues an earlier job of this conversation (see
+"Continue The Same Job" below); a continuation never starts by URL just because
+the user restated the site.
 
 - **The user's current tab** (`"target":"current-tab"`): the task works on the
   tab the browser user is looking at when the start arrives (the active tab of
@@ -107,17 +110,61 @@ conversation; the extension does not ask the browser user again:
   "the form I'm on", "continue here"), is already on the page the task needs,
   or has state in that tab that a new tab would lose: a logged-in or
   multi-step session, a half-filled form, uploaded files, a selected filter.
+- **The page an earlier task left** (`"target":"task-page"`, with
+  `conversation` and optional `pageRef`): the extension re-acquires a tab that
+  an earlier task of this conversation operated, by its recorded tab and
+  document, whether or not it is in front. Use it to continue a job after the
+  previous task ended. Requires `agent-task-page-v1`.
 - **A new tab at a URL** (`"url":"https://..."`): the extension opens its own
-  task tab. Use it when the user names a site or page to visit, the task does
-  not depend on what they are looking at now, or it should not disturb their
-  current tab. Use a URL supplied by the user or already established in this
+  task tab. Use it for an independent new task or when the user asks for a new
+  page, when the task does not depend on what they are looking at now, or when
+  it should not disturb their current tab. Use a URL supplied by the user or already established in this
   task's authorized context. Do not invent a URL or assume that a new tab
   preserves an unsaved form or the state of an existing tab.
 
-When the conversation is ambiguous (for example the user might have switched
-tabs since), ask which they mean rather than guessing. `/status` is not a list
-of open pages, and current-tab cannot pick a background tab or a tab by URL:
-the user brings the page to the front. If the browser lacks
+When the conversation is ambiguous, ask which page they mean rather than
+guessing. `/status` is not a list of open pages, and current-tab cannot pick a
+background tab or a tab by URL. Only pages this conversation's tasks operated
+can be resumed in the background (task-page); any other page the user brings
+to the front.
+
+### Continue The Same Job
+
+Treat an instruction as a continuation when the conversation shows it carries
+on the same job ("continue", "fill in the remaining two", "back to the form
+page"), even if it restates the site name, page name or URL. Example: the
+previous task filled half of a form on A and ended; the user switched to B to
+read something and now says "fill in the remaining two fields". Resume A with
+`"target":"task-page"` (no `pageRef`: the most recently operated page). Do not
+ask which page when the conversation already makes it clear, do not use B, and
+do not open A's URL again.
+
+To resume a page the user names among several the job touched (the task worked
+on A, then C; "go back to the form page" means A), list them:
+
+```bash
+node scripts/task-pages.js '<endpointId>' '<conversation>'
+```
+
+The answer is `{ok:true,endpointId,pages:[{pageRef,title,url,operatedAt,state}]}`,
+newest first, at most five. Title and URL are what the task saw then, not what a
+changed tab shows now. Pass the single matching `available` page's `pageRef`.
+If several pages match (same title), none does, or it is `closed`, `changed` or
+`unavailable`, ask the user. TASK_PAGES_UNSUPPORTED means an older extension.
+
+The extension verifies before acting that the page is still open, still the
+same document (a reload, cross-document navigation or browser unload counts as
+changed; hash or History changes do not) and still permitted by site rules and
+session permission. A refusal opens nothing and does not fall back to another
+page; tell the user and let them choose. With an older extension
+(TASK_START_TASK_PAGE_UNSUPPORTED) ask the user to bring the page to the front
+and use current-tab, or confirm that a new tab is acceptable.
+
+`conversation` is a stable label for the originating conversation, the same for
+every start and follow-up there, such as channel plus chat ID from the reply
+route (`lark:oc_123`). Send it on every start so the pages are recorded. The
+relay forwards only a one-way digest; with an extension lacking
+`agent-task-page-v1` it is dropped and the start proceeds normally. If the browser lacks
 `agent-task-current-tab-v1`, the relay refuses with
 TASK_START_CURRENT_TAB_UNSUPPORTED; do not switch to a URL start unless a new
 tab genuinely fits the request (it will not carry the existing page's state).
@@ -153,9 +200,10 @@ node scripts/task-start.js '<endpointId>' '<requestId>' <<'EOF_TASK'
 EOF_TASK
 ```
 
-Send only `prompt` (nonblank, at most 8000 characters) and exactly one of `url`
-(at most 4096 characters, without credentials or whitespace) or
-`"target":"current-tab"` in stdin JSON. Preserve the exact request ID and
+Send only `prompt` (nonblank, at most 8000 characters), exactly one of `url`
+(at most 4096 characters, without credentials or whitespace),
+`"target":"current-tab"` or `"target":"task-page"`, plus `conversation` and,
+for task-page only, `pageRef`, in stdin JSON. Preserve the exact request ID and
 payload for any explicit retry; never retry automatically.
 
 Handle outcomes without guessing whether work ran:
@@ -200,6 +248,11 @@ Handle outcomes without guessing whether work ran:
     yet; the user can ask again once it has loaded.
   - TASK_START_TAB_CLOSED / TASK_START_PAGE_CHANGED: the tab was closed, or it
     navigated, reloaded or moved to another window while the start was checked.
+    For a task-page start: the previous page was closed, or reloaded, navigated
+    to another document or unloaded, so its unsaved state is gone.
+  - TASK_START_NO_TASK_PAGE: this conversation has no recorded page in that
+    browser (none operated, a browser restart, permission turned off, or an
+    unknown `pageRef`).
 - RELAY_DOWN (connection refused): the start was not delivered to the relay;
   report service unavailability, not an unknown browser execution result.
 - A timeout, transport error or invalid response can have an unknown outcome.

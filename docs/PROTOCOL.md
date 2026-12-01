@@ -183,6 +183,32 @@ tab stays open), reach the Agent with a fixed explanation; any
 other unknown code becomes `TASK_START_ERROR` and the extension's message is
 never forwarded.
 
+### Previous task pages (`agent-task-page-v1`)
+
+An extension advertising `agent-task-page-v1` records, per conversation, the
+tabs that agent-started tasks operated (tab, main-frame document, URL, title;
+at most five, newest first, session storage only). `POST /task/start` accepts
+an optional `conversation` label (1–512 characters, no control characters); the
+relay forwards only `conversation: sha256("zylos-browser-remote/conversation\0"
++ label)` truncated to 32 hex characters. On url and current-tab starts the
+field is dropped for an extension without the capability, so old extensions
+keep working. `target:"task-page"` (requires `conversation`; optional `pageRef`,
+a UUID from the list) is forwarded as
+`params:{requestId,prompt,target:"task-page",conversation,pageRef?}` only to an
+extension with the capability, otherwise the relay answers
+`TASK_START_TASK_PAGE_UNSUPPORTED` and sends nothing. Refusals add
+`TASK_START_NO_TASK_PAGE` and reuse the current-tab codes with wording for the
+previous page.
+
+`POST /task/pages {endpoint,conversation}` (`scripts/task-pages.js`) sends
+`{type:"req",id,method:"task.pages",params:{conversation}}` and returns
+`{ok,endpointId,pages:[{pageRef,title,url,operatedAt,state}]}` with
+`operatedAt` as ISO time and `state` one of `available`, `closed`, `changed`,
+`unavailable`. The relay validates and bounds the answer (`BAD_TASK_PAGES_RESPONSE`
+otherwise); without the capability it answers `TASK_PAGES_UNSUPPORTED`.
+Extension refusals pass through as `TASK_START_DISABLED`, `TASK_START_REVOKED`,
+`TASK_START_UNSUPPORTED`, `EXT_OFFLINE`/`EXT_TIMEOUT`, else `TASK_PAGES_FAILED`.
+
 ### Optional interruption evidence
 
 For `status:"interrupted"`, an extension may include
