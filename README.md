@@ -18,10 +18,17 @@ a lowercase UUID v4. `prompt` must be nonblank and at most 8000 characters.
 credentials or whitespace; the extension opens it in a new task tab.
 `target: "current-tab"` starts on the browser user's active tab instead and
 additionally requires the extension capability `agent-task-current-tab-v1`
-(otherwise `TASK_START_CURRENT_TAB_UNSUPPORTED`). Unknown fields are rejected.
+(otherwise `TASK_START_CURRENT_TAB_UNSUPPORTED`). `target: "task-page"` resumes
+a page an earlier task of the same `conversation` operated (optional `pageRef`)
+and requires `agent-task-page-v1` (otherwise `TASK_START_TASK_PAGE_UNSUPPORTED`);
+`conversation` is a stable chat label, forwarded only as a digest and dropped for
+older extensions. `POST /task/pages {endpoint, conversation}`
+(`node scripts/task-pages.js <endpoint> <conversation>`) lists that
+conversation's recent task pages. Unknown fields are rejected.
 
 Use `node scripts/task-start.js <endpoint> <requestId> < request.json`, where
-the JSON contains only `prompt` and either `url` or `target`. Generate the request ID once and retain
+the JSON contains `prompt`, either `url` or `target`, and optionally
+`conversation` (and `pageRef` for `task-page`). Generate the request ID once and retain
 it with the exact payload. The extension must advertise `agent-task-start-v1`,
 check owner permission, site rules and restricted pages, and start an ordinary
 task in its own task tab or on the current tab. A successful

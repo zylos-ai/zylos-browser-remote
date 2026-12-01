@@ -136,6 +136,7 @@ function createClient(deps = {}) {
     status: () => call("GET", "/status"),
     taskStart: (body) => call("POST", "/task/start", body),
     taskAppend: (body) => call("POST", "/task/append", body),
+    taskPages: (body) => call("POST", "/task/pages", body),
     diagnostics: (body) => call("POST", "/diagnostics", body),
     detailDiagnostics: (body) => call("POST", "/diagnostics/detail", body),
     decision: (body) => call("POST", "/decision", body),

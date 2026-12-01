@@ -4,7 +4,8 @@ import { sessionGroupFromEndpoint } from "./session-group.js";
 import { C4_CHANNEL } from "./c4.js";
 import {
   taskStartParams, taskStartResult, TASK_START_CAPABILITY, TASK_START_CURRENT_TAB_CAPABILITY,
-  TASK_START_NOT_STARTED, TASK_START_TIMEOUT_MS,
+  TASK_START_NOT_STARTED, TASK_START_TIMEOUT_MS, TASK_START_TASK_PAGE_CAPABILITY, TASK_PAGE_TARGET,
+  TASK_PAGE_NOT_STARTED, taskPagesParams, taskPagesResult,
 } from "./task-start.js";
 import {
   taskAppendParams, taskAppendResult, appendIdFor, TASK_APPEND_CAPABILITY, TASK_APPEND_TIMEOUT_MS, TASK_APPEND_ERRORS,
@@ -84,19 +85,28 @@ class AgentLane {
         }
         // An older extension would reject the unknown field anyway; refuse here
         // so the Agent learns why and never falls back to opening a new tab.
-        if (params.target && !capabilities.includes(TASK_START_CURRENT_TAB_CAPABILITY)) {
+        if (params.target === TASK_PAGE_TARGET && !capabilities.includes(TASK_START_TASK_PAGE_CAPABILITY)) {
+          return fail(409, "TASK_START_TASK_PAGE_UNSUPPORTED",
+            "This browser cannot resume a previous task page; update the extension. Do not open the same URL again instead: ask the user to bring that page to the front for a current-tab start, or whether a new tab is acceptable");
+        }
+        if (params.target === "current-tab" && !capabilities.includes(TASK_START_CURRENT_TAB_CAPABILITY)) {
           return fail(409, "TASK_START_CURRENT_TAB_UNSUPPORTED",
             "This browser cannot start a task on its current tab; update the extension or start with a URL only if a new tab fits the request");
         }
+        // Recording pages per conversation is optional: an older extension
+        // (whose strict schema would reject the field) simply starts without it.
+        if (params.conversation && params.target !== TASK_PAGE_TARGET &&
+            !capabilities.includes(TASK_START_TASK_PAGE_CAPABILITY)) delete params.conversation;
         let raw;
         try {
           raw = await this.ext.request(target.endpointId, { method: "task.start", params, timeoutMs: this.taskStartTimeoutMs });
         } catch (err) {
-          const notStarted = Object.hasOwn(TASK_START_NOT_STARTED, err.code);
+          const reasons = params.target === TASK_PAGE_TARGET ? TASK_PAGE_NOT_STARTED : TASK_START_NOT_STARTED;
+          const notStarted = Object.hasOwn(reasons, err.code);
           const code = notStarted || ["EXT_OFFLINE", "EXT_TIMEOUT", "TASK_START_DISABLED", "TASK_START_CONFLICT", "TASK_START_REVOKED", "TASK_START_UNSUPPORTED", "BAD_PARAMS"].includes(err.code) ? err.code : "TASK_START_ERROR";
           return fail(RELAY_ERROR_STATUS[code] || (code === "BAD_PARAMS" ? 400 : code === "TASK_START_ERROR" ? 502 : 409), code,
             notStarted
-              ? `Task did not start: ${TASK_START_NOT_STARTED[code]}; do not retry automatically`
+              ? `Task did not start: ${reasons[code]}; do not retry automatically`
               : "Task start failed or outcome is unknown; do not retry automatically");
         }
         let started;
@@ -113,6 +123,30 @@ class AgentLane {
           if (entry) this.log(`task-start[${target.endpointId}]: task ${started.taskId} belongs to session ${entry.group}`);
         }
         return reply(200, { ok: true, endpointId: target.endpointId, ...started });
+      }
+
+      if (req.method === "POST" && url.pathname === "/task/pages") {
+        res.setHeader("cache-control", "no-store");
+        let body, params;
+        try { body = await readJson(req, 4096); params = taskPagesParams(body); }
+        catch { return fail(400, "BAD_REQUEST", "An exact endpoint and a conversation label are required"); }
+        const target = this.ext.resolve(body.endpoint);
+        if (target.error) return fail(RELAY_ERROR_STATUS[target.error] || 503, target.error, "Browser unavailable");
+        if (!this.ext.status()[target.endpointId]?.capabilities.includes(TASK_START_TASK_PAGE_CAPABILITY)) {
+          return fail(409, "TASK_PAGES_UNSUPPORTED", "This browser does not record previous task pages; update the extension");
+        }
+        let raw;
+        try {
+          raw = await this.ext.request(target.endpointId, { method: "task.pages", params, timeoutMs: 8000 });
+        } catch (err) {
+          const code = ["EXT_OFFLINE", "EXT_TIMEOUT", "TASK_START_DISABLED", "TASK_START_REVOKED", "TASK_START_UNSUPPORTED"].includes(err.code)
+            ? err.code : "TASK_PAGES_FAILED";
+          return fail(RELAY_ERROR_STATUS[code] || 409, code, "Previous task pages are unavailable");
+        }
+        let listed;
+        try { listed = taskPagesResult(raw); }
+        catch { return fail(502, "BAD_TASK_PAGES_RESPONSE", "Invalid task pages response"); }
+        return reply(200, { ok: true, endpointId: target.endpointId, ...listed });
       }
 
       if (req.method === "POST" && url.pathname === "/task/append") {
