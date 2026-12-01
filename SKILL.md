@@ -136,7 +136,9 @@ control with `use-current-tab` and the supplied `contextId`. A refused
 current-tab start (TASK_START_NO_TAB, TASK_START_PAGE_RESTRICTED,
 TASK_START_SITE_DENIED, TASK_START_PAGE_NOT_READY, TASK_START_TAB_CLOSED,
 TASK_START_PAGE_CHANGED) did not start and opened nothing: report the reason and
-do not substitute a URL start on your own. Acceptance (`started` or `existing`)
+do not substitute a URL start on your own. TASK_START_CONTROL_LOST means Chrome
+ended control of the new URL start tab (not a browser user refusal) and the task
+did not start; the tab stays open. Acceptance (`started` or `existing`)
 is not completion.
 
 URL start pages must load quickly: the extension abandons a start whose page has not

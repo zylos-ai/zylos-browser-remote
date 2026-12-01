@@ -196,6 +196,7 @@ test("current-tab refusals say the task did not start and why", async t => {
     TASK_START_PAGE_NOT_READY: /still loading/,
     TASK_START_TAB_CLOSED: /was closed/,
     TASK_START_PAGE_CHANGED: /navigated, reloaded or moved/,
+    TASK_START_CONTROL_LOST: /not a refusal by the browser user/,
   };
   for (const [expected, reason] of Object.entries(reasons)) {
     code = expected;

@@ -177,6 +177,12 @@ Handle outcomes without guessing whether work ran:
   Check known outcomes and partial effects. A new start requires that browser
   owner's renewed explicit request or consent; the original requester's request
   alone is insufficient, even when an earlier mapping remains recorded.
+- TASK_START_CONTROL_LOST: the task did not start because Chrome ended browser
+  control of the new task tab (the debugger detached, often because another
+  extension embedded its frame) and the extension could not reattach. This is
+  not a refusal by the browser user; the tab was left open. Do not retry
+  automatically. Tell the user what happened; with their go-ahead a new start
+  may be tried, or they can disable the interfering extension on that site.
 - TASK_START_PAGE_TIMEOUT or PAGE_UNAVAILABLE: the task did not start; the start
   page did not load in time (or could not open) and its tab was closed. Do not
   retry automatically. With the user's go-ahead, a new start may use a light page

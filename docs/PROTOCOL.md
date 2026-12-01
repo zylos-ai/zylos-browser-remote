@@ -177,7 +177,9 @@ and sends nothing. The extension answers `{requestId,taskId,status}` with
 did not start and nothing was opened or controlled (`TASK_START_PAGE_TIMEOUT`,
 `PAGE_UNAVAILABLE`, `TASK_START_NO_TAB`, `TASK_START_PAGE_RESTRICTED`,
 `TASK_START_SITE_DENIED`, `TASK_START_PAGE_NOT_READY`, `TASK_START_TAB_CLOSED`,
-`TASK_START_PAGE_CHANGED`) reach the Agent with a fixed explanation; any
+`TASK_START_PAGE_CHANGED`), and `TASK_START_CONTROL_LOST` (Chrome detached the
+debugger from the new URL start tab and the extension could not reattach; the
+tab stays open), reach the Agent with a fixed explanation; any
 other unknown code becomes `TASK_START_ERROR` and the extension's message is
 never forwarded.
 
