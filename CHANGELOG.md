@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-01
+
+Upgrade together with zylos-browser-extension 0.20.0 for task-page resume
+(`agent-task-page-v1`). URL and current-tab starts keep working with older
+extensions; task-page starts and listing are refused with
+`TASK_START_TASK_PAGE_UNSUPPORTED` / `TASK_PAGES_UNSUPPORTED`.
+
 ### Added
 - Resume the page an earlier task of the same conversation left open
   (zylos-browser-extension #55): `scripts/task-start.js` / `POST /task/start`
