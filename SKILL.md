@@ -149,6 +149,8 @@ TASK_START_NO_TASK_PAGE, TASK_START_PAGE_RESTRICTED, TASK_START_SITE_DENIED,
 TASK_START_PAGE_NOT_READY, TASK_START_TAB_CLOSED, TASK_START_PAGE_CHANGED) did
 not start and opened nothing: report the reason and do not substitute another
 target on your own.
+TASK_START_CONTROL_LOST means Chrome ended control of the new URL start tab
+(not a browser user refusal) and the task did not start; the tab stays open.
 
 ### Follow-ups in the same job
 

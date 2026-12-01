@@ -198,6 +198,7 @@ test("current-tab refusals say the task did not start and why", async t => {
     TASK_START_PAGE_NOT_READY: /still loading/,
     TASK_START_TAB_CLOSED: /was closed/,
     TASK_START_PAGE_CHANGED: /navigated, reloaded or moved/,
+    TASK_START_CONTROL_LOST: /not a refusal by the browser user/,
   };
   for (const [expected, reason] of Object.entries(reasons)) {
     code = expected;
@@ -288,6 +289,8 @@ test("task-page refusals say the task did not start and name the previous page",
     TASK_START_PAGE_RESTRICTED: /previous task page is now/,
     TASK_START_SITE_DENIED: /previous task page's site/,
     TASK_START_PAGE_NOT_READY: /previous task page could not be read/,
+    // Extension #53's code is a definite not-started outcome for every target.
+    TASK_START_CONTROL_LOST: /not a refusal by the browser user/,
   };
   for (const [expected, reason] of Object.entries(reasons)) {
     code = expected;
