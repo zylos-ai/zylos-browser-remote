@@ -54,7 +54,7 @@ zylos-browser-remote/
     decision.js           — agent-side: submit a decision
     key.js                — mint/list/revoke connection keys
     send.js, reply-route.js, relay-client.js, attachments.js
-  hooks/                  — configure / post-install / pre-upgrade / post-upgrade
+  hooks/                  — configure / post-install / post-upgrade
   tools/                  — smoke.js, test-cli.js
 ```
 
@@ -223,8 +223,9 @@ logs/              — service logs
 - **Dependencies**: `comm-bridge` (C4) — inbound extension requests are handed
   to the agent through C4; replies come back via the correlated
   `replyCommands` supplied with each request.
-- **Upgrades**: `pre-upgrade` / `post-upgrade` hooks; `keys.json` and
-  `observations/` are preserved.
+- **Upgrades**: the `post-upgrade` hook ensures private permissions for the data
+  directory and the existing `keys.json`. Pairing keys and observations live
+  outside the code tree and carry across upgrades.
 
 ## 5. Public route
 
