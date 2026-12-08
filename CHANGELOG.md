@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+- The pre-upgrade copy of `keys.json`. Browser Remote continues to use the
+  existing pairing file in the component data directory (#49).
+
 ## [0.14.0] - 2026-12-01
 
 Upgrade together with zylos-browser-extension 0.20.0 for task-page resume
