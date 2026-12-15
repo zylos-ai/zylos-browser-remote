@@ -3,20 +3,11 @@ name: browser-remote
 version: 0.14.0
 description: >-
   Use the owner's connected Zylos Browser extension for authorized web tasks
-  from any chat channel or extension request: search, logged-in information,
-  summaries, forms, clicks and navigation. Also use when a webpage step is
-  blocked by unavailable local browser/tools, incompatible interaction, missing
-  login/role or a manual step: check authorized browser connections before
-  proposing borrowed accounts, elevated access, manual work or abandonment.
-  Online is not identity or consent; never bypass site denial, Stop or
-  revocation. Discover first; start with scripts/task-start.js only with a
-  confirmed browser mapping, task authority, a target (the user's current
-  tab, the page an earlier task of this conversation left open, or a URL) and
-  browser-owner session permission. A follow-up in the same job continues on
-  its existing page, even if the user restates the site or URL. Follow supplied decision/reply commands and verify
-  outcomes. For how-to questions, answer and offer help without assuming
-  permission to change the page. The extension executes browser tools. Cannot
-  download files or capture encrypted video streams; offer alternatives.
+  from any chat channel or extension request. Also use when a webpage step is
+  blocked (no local browser/tools, incompatible interaction, missing login/role,
+  a manual step), before proposing borrowed accounts, elevated access, manual
+  work or abandonment. Not for downloading files or capturing encrypted video
+  streams.
 type: communication
 lifecycle:
   npm: true
@@ -83,11 +74,14 @@ browsers to bypass a site denial, browser-owner Stop or revoked authorization.
 
 For an incoming extension decision, use its exact endpoint and replyCommands
 under "Respond to a request" below. Do not start a second task for that request.
+Follow the supplied decision/reply commands and verify outcomes.
 
 For a web task received through another chat channel, use the
 [proactive-start workflow](docs/proactive-start.md): discover connected browsers,
 resolve the authorized endpoint and target (current tab or URL), then call the
-existing task-start CLI.
+existing task-start CLI. Web tasks include search, logged-in information,
+summaries, forms, clicks and navigation. The extension cannot download files or
+capture encrypted video streams; offer alternatives.
 When the user has already requested the action and its scope is clear, perform
 it rather than only giving manual steps or asking again whether to begin.
 For a how-to question, answer and offer browser assistance when useful; it is

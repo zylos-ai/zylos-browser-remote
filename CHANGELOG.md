@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The pre-upgrade copy of `keys.json`. Browser Remote continues to use the
   existing pairing file in the component data directory (#49).
 
+### Changed
+- The SKILL.md `description` now carries only its triggers and scope; the
+  details it alone held moved into the SKILL.md body.
+
 ## [0.14.0] - 2026-12-01
 
 Upgrade together with zylos-browser-extension 0.20.0 for task-page resume
