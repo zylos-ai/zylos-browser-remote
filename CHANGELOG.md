@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Task download log `downloads.jsonl` (one line per file delivered to the Agent) and `name (n).ext`
+  numbering for same-named files in one task (`originalName` keeps the label).
 - Document one-time task file downloads (any type; up to the advertised chunked-upload maximum, default
   128 MiB, with `upload-chunks-v1` extensions, otherwise 5,250,000 bytes) from supporting extensions and
   test private file delivery and cleanup through the existing attachment scope

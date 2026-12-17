@@ -442,6 +442,12 @@ same task's files across suspension and successful resume until terminal cleanup
 a temporary socket loss alone does not mean the files were deleted. Legacy peers
 without resume support retain terminal disconnect behavior.
 Read needed resources before ending the task; a later task needs a new upload.
+Two files in one task with the same name are shown as `name (1).ext`,
+`name (2).ext`; the original label is kept in `originalName`. Each file delivered
+to the Agent is also recorded as one JSON line in `downloads.jsonl` in the same
+directory (time, name, original name, type, size, SHA-256 and stored path; no
+URLs or page content). The log outlives the files: a path in it may already be
+deleted. Past 1 MiB the log is rotated once to `downloads.jsonl.1`.
 There is no startup, scheduled or age-based cleanup. The 128 MiB store limit rejects new writes
 instead of deleting active-task files.
 

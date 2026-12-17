@@ -34,6 +34,7 @@ const materialized = new WeakSet();
 class AttachmentScope {
   constructor() {
     this.files = new Set();
+    this.names = new Set(); // file names already shown to the Agent in this task
     this.closed = false;
   }
   materialize(value) {
@@ -297,7 +298,58 @@ function materializeAttachments(result, scope) {
     throw error;
   }
   if (scope) for (const file of created) scope.files.add(file);
+  const files = [...binaries.map((item) => item.output), ...uploaded.map((item) => item.output)]
+    .filter((item) => item.type === "file");
+  for (const item of files) {
+    const name = uniqueName(scope, item.name);
+    if (name !== item.name) Object.assign(item, { originalName: item.name, name });
+  }
+  logDownloads(files);
   return output;
+}
+
+// Two files of one task with the same name get "name (1).ext", "name (2).ext",
+// so the Agent can tell them apart. The original name stays in originalName.
+function uniqueName(scope, name) {
+  if (!scope) return name;
+  let candidate = name;
+  const ext = path.extname(name);
+  const stem = ext && ext !== name ? name.slice(0, -ext.length) : name;
+  for (let n = 1; scope.names.has(candidate); n++) candidate = `${stem} (${n})${ext}`;
+  scope.names.add(candidate);
+  return candidate;
+}
+
+const LOG_NAME = "downloads.jsonl";
+const LOG_MAX_BYTES = 1024 * 1024;
+// One line per file delivered to the Agent: time, names, type, size, hash and
+// stored path. No URLs or page content. The previous log is kept once as
+// downloads.jsonl.1 when the file passes 1 MiB. Logging never fails a delivery.
+function logDownloads(items) {
+  if (!items.length) return;
+  try {
+    const file = path.join(obsDir(), LOG_NAME);
+    try {
+      if (fs.statSync(file).size > LOG_MAX_BYTES) fs.renameSync(file, file + ".1");
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
+    const at = new Date().toISOString();
+    const lines = items.map((item) =>
+      JSON.stringify({
+        at,
+        name: item.name,
+        ...(item.originalName ? { originalName: item.originalName } : {}),
+        mimeType: item.mimeType,
+        bytes: item.bytes,
+        ...(item.sha256 ? { sha256: item.sha256 } : {}),
+        path: item.path,
+      }),
+    );
+    fs.appendFileSync(file, lines.join("\n") + "\n", { mode: 0o600 });
+  } catch (error) {
+    console.warn(`Download log write failed (${error.code || "IO_ERROR"})`);
+  }
 }
 
 // Older callers and nested {mimeType,data} screenshots remain compatible.
