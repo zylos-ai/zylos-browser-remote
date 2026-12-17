@@ -297,8 +297,8 @@ not display another reply in the extension while the receipt is retained.
 The extension performs browser input, observations and completion. Do not execute
 actions yourself or poll for state. Do not impose your own command/task deadline;
 the relay applies a fallback execution deadline per decision, 60s above the
-extension's own round watchdog (120s + per action max(`timeoutMs` or 60s,
-`params.timeoutMs`) + 15s), uncapped; rounds with recover-control,
+extension's own round watchdog (120s + per action max(`timeoutMs` or 60s — 900s for
+`download-file` —, `params.timeoutMs`) + 15s), uncapped; rounds with recover-control,
 inspect-recovery-frames or use-current-tab get a fixed 15 minutes. Allow enough output for the returned
 schema/state (roughly 12,000 tokens). Prefer an initial wait of at least 10 seconds;
 if the shell yields a running process, wait on that same process until a result
