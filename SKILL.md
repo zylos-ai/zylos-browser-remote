@@ -414,7 +414,10 @@ default); expiry or a mismatch terminates it. See [transport resume](docs/PROTOC
 
 When the owner requests a file download, check that the extension
 offers `download-file`. It supports one attempt per task on interactive sites
-for one file of any type up to 5,250,000 bytes. A larger file fails with
+for one file of any type. Extensions that use chunked uploads
+(`upload-chunks-v1`) deliver files up to this Remote's advertised maximum
+(`BROWSER_REMOTE_MAX_UPLOAD_BYTES`, default 128 MiB); older extensions keep the
+single-message limit of 5,250,000 bytes (about 5 MiB). A larger file fails with
 `DOWNLOAD_TOO_LARGE` and only its name and size; tell the owner and ask for a
 smaller export. Use the existing task and site
 permissions. Follow the extension's current tool description and use a single
