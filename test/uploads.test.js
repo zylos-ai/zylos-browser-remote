@@ -153,6 +153,34 @@ test("declared sizes of in-progress uploads reserve store capacity; claimed down
   }
 });
 
+test("uploads without a declared size cannot overrun the store", () => {
+  const store = new UploadStore();
+  const mib = 1024 * 1024;
+  const chunkMiB = crypto.randomBytes(mib).toString("base64");
+  const fill = (owner, id, n) => { for (let seq = 0; seq < n; seq++) store.chunk(owner, { uploadId: id, seq, data: chunkMiB }); };
+  process.env.BROWSER_REMOTE_UPLOAD_STORE_BYTES = String(20 * mib);
+  try {
+    // One reserves 12 MiB; an undeclared one may then write only up to the remaining ~8 MiB.
+    store.start(owned(), { ...meta, size: 12 * mib });
+    let a = owned(), id = store.start(a, { ...meta, ref: "r2" }).uploadId;
+    fill(a, id, 7);
+    assert.throws(() => { for (let seq = 7; seq < 12; seq++) store.chunk(a, { uploadId: id, seq, data: chunkMiB }); }, { code: "UPLOAD_STORAGE_FULL" });
+    store.clear();
+    assert.deepEqual(files(), []);
+    // Two undeclared uploads of 11 MiB each: the second is refused before 20 MiB is exceeded.
+    const b = owned(), c = owned();
+    const one = store.start(b, meta).uploadId, two = store.start(c, { ...meta, ref: "r3" }).uploadId;
+    fill(b, one, 11);
+    assert.throws(() => fill(c, two, 11), { code: "UPLOAD_STORAGE_FULL" });
+    assert.equal(files().length, 1, "the refused upload's temp file is deleted");
+    const used = files().reduce((n, f) => n + fs.statSync(path.join(dir, f)).size, 0);
+    assert.ok(used <= 20 * mib);
+  } finally {
+    delete process.env.BROWSER_REMOTE_UPLOAD_STORE_BYTES;
+    store.clear();
+  }
+});
+
 async function connect(t, protocol = SUBPROTOCOL) {
   const key = "ef".repeat(32);
   const browser = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";

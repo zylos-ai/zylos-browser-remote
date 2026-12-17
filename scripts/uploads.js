@@ -148,9 +148,9 @@ class UploadStore {
       const total = upload.bytes + bytes.length;
       if (total > maxUploadBytes() || (upload.size !== undefined && total > upload.size))
         throw failure("UPLOAD_TOO_LARGE");
-      // Free space is rechecked per MiB, not per byte: cheap and still bounded.
-      if (Math.floor(total / (16 * MIB)) !== Math.floor(upload.bytes / (16 * MIB)) &&
-          upload.size === undefined &&
+      // Without a declared size nothing was reserved: check every chunk
+      // against what is stored, what other uploads reserved, and this chunk.
+      if (upload.size === undefined &&
           storedBytes(path.dirname(upload.file)) + this._reserved() + bytes.length > uploadStoreBytes())
         throw failure("UPLOAD_STORAGE_FULL");
       let offset = 0;
