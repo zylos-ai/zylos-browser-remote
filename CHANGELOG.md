@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- Document one-time task spreadsheet downloads from supporting extensions and
+- Document one-time task file downloads (any type, up to 5,250,000 bytes) from supporting extensions and
   test private file delivery and cleanup through the existing attachment scope
   (OPENM-1133).
 
