@@ -69,7 +69,7 @@ class AgentExchange {
         taskId: chatId,
         mode: false,
         receipts: new Map(),
-        attachments: new AttachmentScope(),
+        attachments: new AttachmentScope({ endpointId, taskId: chatId }),
         // Request IDs already delivered as a C4 message (no reply call open).
         pushed: new Set(),
       };

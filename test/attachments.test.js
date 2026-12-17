@@ -258,3 +258,64 @@ for (const [name, mimeType, suffix] of [
     scope.close();
     assert.equal(fs.existsSync(output.path), false);
   });
+
+test("task downloads reach the Agent once and expire with the task", () => {
+  const scope = new AttachmentScope();
+  const content = Buffer.from("product,units\n蓝,42\n");
+  const download = {
+    ...file,
+    name: "sales.csv",
+    mimeType: "text/csv",
+    data: content.toString("base64"),
+    bytes: content.length,
+  };
+  const request = {
+    execution: {
+      results: [
+        {
+          method: "download-file",
+          status: "success",
+          result: { downloaded: true, file: download },
+        },
+      ],
+    },
+  };
+  const output = scope.materialize(request);
+  const saved = output.execution.results[0].result.file;
+  assert.equal(saved.fileReadRequired, true);
+  assert.deepEqual(fs.readFileSync(saved.path), content);
+  assert.equal(path.dirname(saved.path), dir);
+  assert.equal(path.extname(saved.path), ".csv");
+  assert.notEqual(path.basename(saved.path), download.name);
+  assert.equal(fs.statSync(saved.path).mode & 0o777, 0o600);
+  assert.ok(!JSON.stringify(output).includes(download.data));
+  assert.equal(scope.materialize(output).execution.results[0].result.file.path, saved.path);
+  scope.close();
+  assert.equal(fs.existsSync(saved.path), false);
+  assert.throws(() => scope.materialize(request), /task has ended/);
+});
+
+test("same-named downloads in one task are numbered and every delivery is logged", () => {
+  const log = path.join(dir, "downloads.jsonl");
+  fs.rmSync(log, { force: true });
+  const scope = new AttachmentScope();
+  const make = (id, name) => ({ ...file, id, name, mimeType: "text/csv" });
+  const first = scope.materialize({ file: make("a", "q4.csv") }).file;
+  const second = scope.materialize({ a: make("b", "q4.csv"), b: make("c", "q4.csv"), c: image });
+  assert.equal(first.name, "q4.csv");
+  assert.equal(first.originalName, undefined);
+  assert.equal(second.a.name, "q4 (1).csv");
+  assert.equal(second.a.originalName, "q4.csv");
+  assert.equal(second.b.name, "q4 (2).csv");
+  const other = new AttachmentScope();
+  assert.equal(other.materialize({ file: make("d", "q4.csv") }).file.name, "q4.csv");
+  const lines = fs.readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  // Screenshots and images are not downloads.
+  assert.deepEqual(lines.map((l) => l.name), ["q4.csv", "q4 (1).csv", "q4 (2).csv", "q4.csv"]);
+  assert.equal(lines[1].path, second.a.path);
+  assert.equal(lines[1].bytes, file.bytes);
+  assert.ok(!JSON.stringify(lines).includes(file.data));
+  assert.equal(fs.statSync(log).mode & 0o777, 0o600);
+  scope.close();
+  other.close();
+});

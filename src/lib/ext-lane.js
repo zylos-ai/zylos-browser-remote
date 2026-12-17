@@ -26,6 +26,7 @@ import { controlLossReceipt } from "./control-loss.js";
 import { WebSocketServer } from "ws";
 import { verifyKey, loadKeys, touchKey, isExpired } from "./keys.js";
 import { ATTACHMENT_CAPABILITY } from "../../scripts/attachments.js";
+import { UPLOAD_CAPABILITY, uploads as defaultUploads } from "../../scripts/uploads.js";
 import { INTERRUPT_CAPABILITY } from "./agent-interrupt.js";
 import { TASK_APPEND_CAPABILITY } from "./task-append.js";
 import {
@@ -131,8 +132,9 @@ const RECOVERY_MS = 120000;
  *   'agent-request' ({endpointId, keyId, browserId, label, text, request})
  */
 class ExtLane extends EventEmitter {
-  constructor({ log = () => {}, loadKeys: loader = loadKeys, touchKey: toucher = touchKey, recoveryMs = RECOVERY_MS } = {}) {
+  constructor({ log = () => {}, loadKeys: loader = loadKeys, touchKey: toucher = touchKey, recoveryMs = RECOVERY_MS, uploads = defaultUploads } = {}) {
     super();
+    this.uploads = uploads;
     this.log = log;
     this.loadKeys = loader;
     this.touchKey = toucher;
@@ -306,6 +308,7 @@ class ExtLane extends EventEmitter {
     ws.on("message", (raw) => this._onMessage(conn, raw));
     ws.on("close", (code) => {
       clearTimeout(conn.handshakeTimer);
+      this.uploads.disconnected(conn);
       if (this.conns.get(conn.endpointId) === conn) {
         if (!this._suspend(conn, code)) this._terminate(conn, code);
       }
@@ -464,6 +467,7 @@ class ExtLane extends EventEmitter {
       endpointId,
       ...(resumable ? { runtimeEpoch: conn.runtimeEpoch, recoveryWindowMs: this.recoveryMs,
         resume: { status: resumed ? "resumed" : "fresh" } } : {}),
+      ...(instanceProtocol ? { upload: this.uploads.limits() } : {}),
       capabilities: instanceProtocol
         ? [
             "agent-loop-v1",
@@ -477,6 +481,7 @@ class ExtLane extends EventEmitter {
             ...(caps.includes(RECOVERY_CLOSED_SHADOW_CAPABILITY) ? [RECOVERY_CLOSED_SHADOW_CAPABILITY] : []),
             ...(caps.includes(RECOVERY_CHILD_FRAMES_CAPABILITY) ? [RECOVERY_CHILD_FRAMES_CAPABILITY] : []),
             ATTACHMENT_CAPABILITY,
+            UPLOAD_CAPABILITY,
             AGENT_MESSAGE_CAPABILITY,
             INTERRUPT_CAPABILITY,
             STEER_CAPABILITY,
@@ -625,6 +630,7 @@ class ExtLane extends EventEmitter {
         }
         conn.lastTaskId = conn.agentTurn;
         conn.agentTurn = null;
+        this.uploads.taskEnded(conn.endpointId, msg.taskId);
         // Release this task's dedup entries so the bounded set cannot evict a
         // live task's IDs just because an old finished task is still holding
         // slots.
@@ -684,6 +690,11 @@ class ExtLane extends EventEmitter {
         this._ackDelivery(conn, msg);
         return;
       }
+      case "upload-start":
+      case "upload-chunk":
+      case "upload-end":
+      case "upload-abort":
+        return this._onUpload(conn, msg);
       case "agent-event":
         if (
           msg.taskId !== conn.agentTurn ||
@@ -735,6 +746,32 @@ class ExtLane extends EventEmitter {
       p.reject(err);
     } else {
       p.resolve(msg.result);
+    }
+  }
+
+  // Chunked file transfer (scripts/uploads.js). Each frame is answered on the
+  // same socket; the sender's ack window is the backpressure.
+  _onUpload(conn, msg) {
+    if (!conn.browserId) return; // Instance protocol only, as advertised.
+    const ref = typeof msg.ref === "string" ? msg.ref.slice(0, 128) : undefined;
+    const uploadId = typeof msg.uploadId === "string" ? msg.uploadId.slice(0, 64) : undefined;
+    try {
+      if (msg.type === "upload-start") {
+        const started = this.uploads.start(conn, msg);
+        this._send(conn, { type: "upload-ack", ref, state: "started", ...started });
+      } else if (msg.type === "upload-chunk") {
+        const { seq } = this.uploads.chunk(conn, msg);
+        this._send(conn, { type: "upload-ack", uploadId, seq, state: "chunk" });
+      } else if (msg.type === "upload-end") {
+        const done = this.uploads.end(conn, msg);
+        this._send(conn, { type: "upload-ack", state: "complete", ...done });
+      } else {
+        this.uploads.abort(conn, msg);
+      }
+    } catch (error) {
+      const code = typeof error.code === "string" && error.code.startsWith("UPLOAD_") ? error.code : "UPLOAD_FAILED";
+      if (code === "UPLOAD_IO_ERROR" || code === "UPLOAD_FAILED") this.log(`ext[${conn.endpointId}]: upload failed: ${error.message}`);
+      this._send(conn, { type: "upload-ack", ...(ref ? { ref } : {}), ...(uploadId ? { uploadId } : {}), state: "failed", code });
     }
   }
 

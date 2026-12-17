@@ -2,6 +2,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import crypto from "crypto";
+import { uploads } from "./uploads.js";
 
 const ATTACHMENT_CAPABILITY = "attachments-v1";
 const MAX_BYTES = 5_250_000; // Matches the client: 7 MB base64 below the 8 MiB frame cap.
@@ -31,8 +32,13 @@ const materialized = new WeakSet();
 // A task owns its files across all decision rounds. Never accept cleanup paths
 // from the wire: only files created below enter this scope.
 class AttachmentScope {
-  constructor() {
+  // endpointId/taskId: the browser endpoint and task this scope belongs to.
+  // Chunked uploads are claimable only by the scope of their own task.
+  constructor({ endpointId, taskId } = {}) {
+    this.endpointId = endpointId;
+    this.taskId = taskId;
     this.files = new Set();
+    this.names = new Set(); // file names already shown to the Agent in this task
     this.closed = false;
   }
   materialize(value) {
@@ -173,6 +179,7 @@ function extensionFor(mimeType, name) {
 function materializeAttachments(result, scope) {
   if (scope?.closed) throw new Error("Attachment task has ended");
   const binaries = [];
+  const uploaded = [];
   const visit = (value, depth = 0) => {
     if (depth > 32)
       throw new Error("Result nesting exceeds the attachment limit");
@@ -187,8 +194,33 @@ function materializeAttachments(result, scope) {
       ("data" in value || "mimeType" in value || "bytes" in value);
     const legacyImage =
       typeof value.mimeType === "string" && value.mimeType.startsWith("image/");
+    if (value.type === "file" && "uploadId" in value && !("data" in value)) {
+      if (binaries.length + uploaded.length >= MAX_ITEMS)
+        throw new Error("Too many attachments in one request");
+      if (
+        typeof value.id !== "string" ||
+        !/^[A-Za-z0-9._:-]{1,128}$/.test(value.id) ||
+        Object.keys(value).some(
+          (key) => !["id", "type", "name", "mimeType", "bytes", "uploadId", "sha256"].includes(key),
+        ) ||
+        ["image/png", "image/jpeg", "image/webp", "image/gif"].includes(value.mimeType)
+      )
+        throw new Error("Invalid attachment metadata");
+      // Throws unless a verified upload with exactly this metadata exists.
+      const upload = uploads.claim(value, scope);
+      const output = {
+        id: value.id,
+        type: "file",
+        name: upload.name,
+        mimeType: upload.mimeType,
+        bytes: upload.bytes,
+        sha256: upload.sha256,
+      };
+      uploaded.push({ upload, output });
+      return output;
+    }
     if (typed || legacyImage) {
-      if (binaries.length >= MAX_ITEMS)
+      if (binaries.length + uploaded.length >= MAX_ITEMS)
         throw new Error("Too many attachments in one request");
       const binary = validateBinary(value);
       const metadata = binary.typed
@@ -210,7 +242,7 @@ function materializeAttachments(result, scope) {
     );
   };
   const output = visit(result);
-  if (!binaries.length) return output;
+  if (!binaries.length && !uploaded.length) return output;
   const total = binaries.reduce((n, item) => n + item.bytes.length, 0);
   if (total > MAX_BYTES)
     throw new Error("Attachments exceed the request size limit");
@@ -218,7 +250,7 @@ function materializeAttachments(result, scope) {
   const dir = obsDir();
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const stored = storedAttachmentBytes();
-  if (stored + total > STORE_BYTES)
+  if (total && stored + total > STORE_BYTES)
     throw new Error("Attachment storage is full");
   const created = [];
   try {
@@ -251,8 +283,79 @@ function materializeAttachments(result, scope) {
     }
     throw error;
   }
+  // Verified uploads are already on disk: rename them into the task's scope.
+  // "download-" (not "attachment-") keeps them out of STORE_BYTES, which
+  // budgets inline screenshots/attachments; uploads.js counts them instead.
+  // Done last so a failure above leaves every upload claimable for a retry.
+  try {
+  for (const { upload, output: item } of uploaded) {
+    const file = path.join(
+      path.dirname(upload.file),
+      "download-" + Date.now() + "-" + crypto.randomUUID() + extensionFor(upload.mimeType, upload.name),
+    );
+    fs.renameSync(upload.file, file);
+    uploads.release(upload);
+    created.push(file);
+    Object.assign(item, { path: file, fileReadRequired: true });
+    materialized.add(item);
+  }
+  } catch (error) {
+    for (const file of created) try { fs.unlinkSync(file); } catch { /* keep the original failure */ }
+    throw error;
+  }
   if (scope) for (const file of created) scope.files.add(file);
+  const files = [...binaries.map((item) => item.output), ...uploaded.map((item) => item.output)]
+    .filter((item) => item.type === "file");
+  for (const item of files) {
+    const name = uniqueName(scope, item.name);
+    if (name !== item.name) Object.assign(item, { originalName: item.name, name });
+  }
+  logDownloads(files);
   return output;
+}
+
+// Two files of one task with the same name get "name (1).ext", "name (2).ext",
+// so the Agent can tell them apart. The original name stays in originalName.
+function uniqueName(scope, name) {
+  if (!scope) return name;
+  let candidate = name;
+  const ext = path.extname(name);
+  const stem = ext && ext !== name ? name.slice(0, -ext.length) : name;
+  for (let n = 1; scope.names.has(candidate); n++) candidate = `${stem} (${n})${ext}`;
+  scope.names.add(candidate);
+  return candidate;
+}
+
+const LOG_NAME = "downloads.jsonl";
+const LOG_MAX_BYTES = 1024 * 1024;
+// One line per file delivered to the Agent: time, names, type, size, hash and
+// stored path. No URLs or page content. The previous log is kept once as
+// downloads.jsonl.1 when the file passes 1 MiB. Logging never fails a delivery.
+function logDownloads(items) {
+  if (!items.length) return;
+  try {
+    const file = path.join(obsDir(), LOG_NAME);
+    try {
+      if (fs.statSync(file).size > LOG_MAX_BYTES) fs.renameSync(file, file + ".1");
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
+    const at = new Date().toISOString();
+    const lines = items.map((item) =>
+      JSON.stringify({
+        at,
+        name: item.name,
+        ...(item.originalName ? { originalName: item.originalName } : {}),
+        mimeType: item.mimeType,
+        bytes: item.bytes,
+        ...(item.sha256 ? { sha256: item.sha256 } : {}),
+        path: item.path,
+      }),
+    );
+    fs.appendFileSync(file, lines.join("\n") + "\n", { mode: 0o600 });
+  } catch (error) {
+    console.warn(`Download log write failed (${error.code || "IO_ERROR"})`);
+  }
 }
 
 // Older callers and nested {mimeType,data} screenshots remain compatible.
