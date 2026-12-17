@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Document one-time task spreadsheet downloads from supporting extensions and
+  test private file delivery and cleanup through the existing attachment scope
+  (OPENM-1133).
+
 ### Removed
 - The pre-upgrade copy of `keys.json`. Browser Remote continues to use the
   existing pairing file in the component data directory (#49).
