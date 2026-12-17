@@ -10,7 +10,7 @@
 //   relay -> ext  upload-ack   {uploadId, seq, state:"chunk"}
 //   ext -> relay  upload-end   {uploadId, bytes, sha256}
 //   relay -> ext  upload-ack   {uploadId, state:"complete", bytes, sha256}
-//   ext -> relay  upload-abort {uploadId, reason}
+//   ext -> relay  upload-abort {uploadId, reason}  (also drops a completed, unclaimed upload)
 //   relay -> ext  upload-ack   {ref?, uploadId?, state:"failed", code}
 //
 // The extension keeps at most `window` unacknowledged chunks in flight, so
@@ -181,9 +181,12 @@ class UploadStore {
     }
   }
 
+  // Also discards a completed upload its sender will not deliver, instead of
+  // keeping it until COMPLETE_TTL_MS. A claimed upload is no longer in the map.
   abort(owner, { uploadId } = {}) {
     const upload = this.uploads.get(uploadId);
-    if (upload && upload.owner === owner && upload.state === "receiving") this._discard(upload);
+    if (upload && upload.owner === owner && ["receiving", "complete"].includes(upload.state))
+      this._discard(upload);
   }
 
   // The connection is gone: unfinished uploads can never complete.

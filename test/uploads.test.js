@@ -101,6 +101,20 @@ test("disconnect drops unfinished uploads; abort is owner-scoped", () => {
   assert.deepEqual(files(), []);
 });
 
+test("abort discards a completed, unclaimed upload at once; only its owner can", () => {
+  const store = new UploadStore();
+  const a = {}, b = {};
+  const bytes = crypto.randomBytes(2048);
+  const { uploadId } = send(store, a, bytes);
+  assert.equal(files().length, 1);
+  store.abort(b, { uploadId });
+  assert.equal(files().length, 1);
+  store.abort(a, { uploadId });
+  assert.equal(store.size, 0);
+  assert.deepEqual(files(), []);
+  assert.throws(() => store.claim({ uploadId, name: meta.name, mimeType: meta.mimeType, bytes: bytes.length, sha256: sha(bytes) }), { code: "UPLOAD_NOT_FOUND" });
+});
+
 async function connect(t, protocol = SUBPROTOCOL) {
   const key = "ef".repeat(32);
   const browser = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
