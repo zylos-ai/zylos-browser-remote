@@ -2,6 +2,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import crypto from "crypto";
+import { uploads } from "./uploads.js";
 
 const ATTACHMENT_CAPABILITY = "attachments-v1";
 const MAX_BYTES = 5_250_000; // Matches the client: 7 MB base64 below the 8 MiB frame cap.
@@ -173,6 +174,7 @@ function extensionFor(mimeType, name) {
 function materializeAttachments(result, scope) {
   if (scope?.closed) throw new Error("Attachment task has ended");
   const binaries = [];
+  const uploaded = [];
   const visit = (value, depth = 0) => {
     if (depth > 32)
       throw new Error("Result nesting exceeds the attachment limit");
@@ -187,8 +189,33 @@ function materializeAttachments(result, scope) {
       ("data" in value || "mimeType" in value || "bytes" in value);
     const legacyImage =
       typeof value.mimeType === "string" && value.mimeType.startsWith("image/");
+    if (value.type === "file" && "uploadId" in value && !("data" in value)) {
+      if (binaries.length + uploaded.length >= MAX_ITEMS)
+        throw new Error("Too many attachments in one request");
+      if (
+        typeof value.id !== "string" ||
+        !/^[A-Za-z0-9._:-]{1,128}$/.test(value.id) ||
+        Object.keys(value).some(
+          (key) => !["id", "type", "name", "mimeType", "bytes", "uploadId", "sha256"].includes(key),
+        ) ||
+        ["image/png", "image/jpeg", "image/webp", "image/gif"].includes(value.mimeType)
+      )
+        throw new Error("Invalid attachment metadata");
+      // Throws unless a verified upload with exactly this metadata exists.
+      const upload = uploads.claim(value);
+      const output = {
+        id: value.id,
+        type: "file",
+        name: upload.name,
+        mimeType: upload.mimeType,
+        bytes: upload.bytes,
+        sha256: upload.sha256,
+      };
+      uploaded.push({ upload, output });
+      return output;
+    }
     if (typed || legacyImage) {
-      if (binaries.length >= MAX_ITEMS)
+      if (binaries.length + uploaded.length >= MAX_ITEMS)
         throw new Error("Too many attachments in one request");
       const binary = validateBinary(value);
       const metadata = binary.typed
@@ -210,7 +237,7 @@ function materializeAttachments(result, scope) {
     );
   };
   const output = visit(result);
-  if (!binaries.length) return output;
+  if (!binaries.length && !uploaded.length) return output;
   const total = binaries.reduce((n, item) => n + item.bytes.length, 0);
   if (total > MAX_BYTES)
     throw new Error("Attachments exceed the request size limit");
@@ -218,7 +245,7 @@ function materializeAttachments(result, scope) {
   const dir = obsDir();
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const stored = storedAttachmentBytes();
-  if (stored + total > STORE_BYTES)
+  if (total && stored + total > STORE_BYTES)
     throw new Error("Attachment storage is full");
   const created = [];
   try {
@@ -249,6 +276,24 @@ function materializeAttachments(result, scope) {
         /* retain the original failure */
       }
     }
+    throw error;
+  }
+  // Verified uploads are already on disk: rename them into the task's scope.
+  // Done last so a failure above leaves every upload claimable for a retry.
+  try {
+  for (const { upload, output: item } of uploaded) {
+    const file = path.join(
+      path.dirname(upload.file),
+      "attachment-" + Date.now() + "-" + crypto.randomUUID() + extensionFor(upload.mimeType, upload.name),
+    );
+    fs.renameSync(upload.file, file);
+    uploads.release(upload);
+    created.push(file);
+    Object.assign(item, { path: file, fileReadRequired: true });
+    materialized.add(item);
+  }
+  } catch (error) {
+    for (const file of created) try { fs.unlinkSync(file); } catch { /* keep the original failure */ }
     throw error;
   }
   if (scope) for (const file of created) scope.files.add(file);
