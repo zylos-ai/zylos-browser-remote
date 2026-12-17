@@ -630,6 +630,7 @@ class ExtLane extends EventEmitter {
         }
         conn.lastTaskId = conn.agentTurn;
         conn.agentTurn = null;
+        this.uploads.taskEnded(conn.endpointId, msg.taskId);
         // Release this task's dedup entries so the bounded set cannot evict a
         // live task's IDs just because an old finished task is still holding
         // slots.

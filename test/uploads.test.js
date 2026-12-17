@@ -181,6 +181,41 @@ test("uploads without a declared size cannot overrun the store", () => {
   }
 });
 
+test("ending a task deletes its unclaimed uploads at once, and only its own", () => {
+  const store = new UploadStore();
+  const bytes = crypto.randomBytes(256);
+  const mine = send(store, owned(), bytes).uploadId;
+  const other = send(store, { endpointId: "e1", agentTurn: "t2" }, bytes).uploadId;
+  store.start(owned(), { ...meta, ref: "r9" }); // still receiving
+  assert.equal(files().length, 3);
+  store.taskEnded("e1", "t1");
+  assert.equal(files().length, 1);
+  assert.equal(store.size, 1);
+  const ref = { name: meta.name, mimeType: meta.mimeType, bytes: bytes.length, sha256: sha(bytes) };
+  assert.throws(() => store.claim({ ...ref, uploadId: mine }, task), { code: "UPLOAD_NOT_FOUND" });
+  assert.equal(store.claim({ ...ref, uploadId: other }, { endpointId: "e1", taskId: "t2" }).token, other);
+  store.clear();
+});
+
+test("agent-turn-end on the lane deletes the task's completed, unclaimed upload", async (t) => {
+  const { ext, ws, next } = await connect(t);
+  const conn = [...ext.conns.values()][0];
+  conn.agentTurn = "t1";
+  ws.send(JSON.stringify({ type: "upload-start", ...meta }));
+  const { uploadId } = await next((f) => f.type === "upload-ack");
+  const bytes = Buffer.from("hello");
+  ws.send(JSON.stringify({ type: "upload-chunk", uploadId, seq: 0, data: bytes.toString("base64") }));
+  await next((f) => f.type === "upload-ack");
+  ws.send(JSON.stringify({ type: "upload-end", uploadId, bytes: bytes.length, sha256: sha(bytes) }));
+  assert.equal((await next((f) => f.type === "upload-ack")).state, "complete");
+  assert.equal(files().length, 1);
+  const ended = once(ext, "agent-turn-end");
+  ws.send(JSON.stringify({ type: "agent-turn-end", taskId: "t1", status: "done" }));
+  await ended;
+  assert.deepEqual(files(), []);
+  ext.close();
+});
+
 async function connect(t, protocol = SUBPROTOCOL) {
   const key = "ef".repeat(32);
   const browser = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";

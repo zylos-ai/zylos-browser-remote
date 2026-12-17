@@ -23,8 +23,8 @@
 // file name from the wire is ever used to locate a file.
 //
 // Cleanup: an in-progress upload is deleted on abort, failure, idle timeout or
-// when its connection closes. A completed upload nobody claimed is deleted
-// after COMPLETE_TTL_MS (it survives a transport resume in between, because a
+// when its connection closes. Every upload of a task is deleted when that task
+// ends. Otherwise a completed upload nobody claimed is deleted after COMPLETE_TTL_MS (it survives a transport resume in between, because a
 // retained decision envelope may be replayed on the new connection).
 import fs from "fs";
 import os from "os";
@@ -201,6 +201,15 @@ class UploadStore {
   disconnected(owner) {
     for (const upload of [...this.uploads.values()])
       if (upload.owner === owner && upload.state === "receiving") this._discard(upload);
+  }
+
+  // The task ended: nothing can claim its uploads any more. Delete them now
+  // (in progress or complete) instead of after IDLE_MS / COMPLETE_TTL_MS.
+  taskEnded(endpointId, taskId) {
+    for (const upload of [...this.uploads.values()])
+      if (upload.endpointId === endpointId && upload.taskId === taskId &&
+          ["receiving", "complete"].includes(upload.state))
+        this._discard(upload);
   }
 
   // Hand a verified upload to the caller, which takes ownership of the file.

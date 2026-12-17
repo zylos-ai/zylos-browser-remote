@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   numbering for same-named files in one task (`originalName` keeps the label).
 - `upload-abort` also deletes a completed upload that was not claimed (the extension will not deliver
   it), instead of keeping it for the 10-minute unclaimed TTL.
+- When a task ends (`agent-turn-end`), the relay deletes that task's unclaimed uploads at once,
+  finished or not.
 - Document one-time task file downloads (any type; up to the advertised chunked-upload maximum, default
   128 MiB, with `upload-chunks-v1` extensions, otherwise 5,250,000 bytes) from supporting extensions and
   test private file delivery and cleanup through the existing attachment scope
