@@ -32,7 +32,11 @@ const materialized = new WeakSet();
 // A task owns its files across all decision rounds. Never accept cleanup paths
 // from the wire: only files created below enter this scope.
 class AttachmentScope {
-  constructor() {
+  // endpointId/taskId: the browser endpoint and task this scope belongs to.
+  // Chunked uploads are claimable only by the scope of their own task.
+  constructor({ endpointId, taskId } = {}) {
+    this.endpointId = endpointId;
+    this.taskId = taskId;
     this.files = new Set();
     this.names = new Set(); // file names already shown to the Agent in this task
     this.closed = false;
@@ -203,7 +207,7 @@ function materializeAttachments(result, scope) {
       )
         throw new Error("Invalid attachment metadata");
       // Throws unless a verified upload with exactly this metadata exists.
-      const upload = uploads.claim(value);
+      const upload = uploads.claim(value, scope);
       const output = {
         id: value.id,
         type: "file",
@@ -280,12 +284,14 @@ function materializeAttachments(result, scope) {
     throw error;
   }
   // Verified uploads are already on disk: rename them into the task's scope.
+  // "download-" (not "attachment-") keeps them out of STORE_BYTES, which
+  // budgets inline screenshots/attachments; uploads.js counts them instead.
   // Done last so a failure above leaves every upload claimable for a retry.
   try {
   for (const { upload, output: item } of uploaded) {
     const file = path.join(
       path.dirname(upload.file),
-      "attachment-" + Date.now() + "-" + crypto.randomUUID() + extensionFor(upload.mimeType, upload.name),
+      "download-" + Date.now() + "-" + crypto.randomUUID() + extensionFor(upload.mimeType, upload.name),
     );
     fs.renameSync(upload.file, file);
     uploads.release(upload);

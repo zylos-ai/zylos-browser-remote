@@ -77,7 +77,7 @@ function storedBytes(dir) {
   }
   let total = 0;
   for (const name of names) {
-    if (!/^(?:shot|attachment|upload)-/.test(name)) continue;
+    if (!/^(?:shot|attachment|upload|download)-/.test(name)) continue;
     try {
       const stat = fs.lstatSync(path.join(dir, name));
       if (stat.isFile()) total += stat.size;
@@ -104,6 +104,8 @@ class UploadStore {
   // owner: an opaque object identifying the uploading connection.
   start(owner, { ref, name, mimeType, size } = {}) {
     if (typeof ref !== "string" || !REF_RE.test(ref)) throw failure("UPLOAD_BAD_REQUEST");
+    // Task downloads only: an upload outside a task could never be claimed.
+    if (!owner?.endpointId || !owner.agentTurn) throw failure("UPLOAD_NO_TASK");
     if (typeof name !== "string" || !NAME_RE.test(name) ||
         typeof mimeType !== "string" || mimeType.length > 128 || !MIME_RE.test(mimeType) ||
         (size !== undefined && (!Number.isSafeInteger(size) || size < 1)))
@@ -116,12 +118,17 @@ class UploadStore {
     if (active >= MAX_ACTIVE_PER_OWNER) throw failure("UPLOAD_BUSY");
     const dir = obsDir();
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    if (storedBytes(dir) + (size || 0) > uploadStoreBytes()) throw failure("UPLOAD_STORAGE_FULL");
+    // Other uploads that declared a size reserve what they have yet to write,
+    // so concurrent known-size uploads cannot jointly overrun the store.
+    if (storedBytes(dir) + this._reserved() + (size || 0) > uploadStoreBytes()) throw failure("UPLOAD_STORAGE_FULL");
     const token = crypto.randomBytes(16).toString("hex");
     const file = path.join(dir, `upload-${Date.now()}-${token}.part`);
     const fd = fs.openSync(file, "wx", 0o600);
+    // Bound to the uploading browser endpoint and its current task: only that
+    // task's decision envelope can claim the file (see claim()).
     const upload = {
       token, ref, owner, name, mimeType, size, file, fd,
+      endpointId: owner.endpointId, taskId: owner.agentTurn,
       state: "receiving", bytes: 0, seq: 0, hash: crypto.createHash("sha256"),
     };
     this.uploads.set(token, upload);
@@ -143,7 +150,8 @@ class UploadStore {
         throw failure("UPLOAD_TOO_LARGE");
       // Free space is rechecked per MiB, not per byte: cheap and still bounded.
       if (Math.floor(total / (16 * MIB)) !== Math.floor(upload.bytes / (16 * MIB)) &&
-          upload.size === undefined && storedBytes(path.dirname(upload.file)) + bytes.length > uploadStoreBytes())
+          upload.size === undefined &&
+          storedBytes(path.dirname(upload.file)) + this._reserved() + bytes.length > uploadStoreBytes())
         throw failure("UPLOAD_STORAGE_FULL");
       let offset = 0;
       while (offset < bytes.length) offset += fs.writeSync(upload.fd, bytes, offset);
@@ -196,10 +204,14 @@ class UploadStore {
   }
 
   // Hand a verified upload to the caller, which takes ownership of the file.
-  // Metadata must match what was declared at upload-start.
-  claim({ uploadId, name, mimeType, bytes, sha256 }) {
+  // Metadata must match what was declared at upload-start, and the claiming
+  // task scope must be the endpoint and task that uploaded it.
+  claim({ uploadId, name, mimeType, bytes, sha256 }, scope) {
     const upload = typeof uploadId === "string" && TOKEN_RE.test(uploadId) ? this.uploads.get(uploadId) : undefined;
-    if (!upload || upload.state !== "complete" || upload.name !== name ||
+    if (!upload || upload.state !== "complete" ||
+        !scope?.endpointId || !scope.taskId ||
+        upload.endpointId !== scope.endpointId || upload.taskId !== scope.taskId ||
+        upload.name !== name ||
         upload.mimeType !== mimeType || upload.bytes !== bytes || upload.sha256 !== sha256)
       throw failure("UPLOAD_NOT_FOUND");
     return upload;
@@ -217,6 +229,14 @@ class UploadStore {
 
   clear() {
     for (const upload of [...this.uploads.values()]) this._discard(upload);
+  }
+
+  // Bytes still to come for in-progress uploads with a declared size.
+  _reserved() {
+    let total = 0;
+    for (const upload of this.uploads.values())
+      if (upload.state === "receiving" && upload.size !== undefined) total += upload.size - upload.bytes;
+    return total;
   }
 
   _own(owner, uploadId) {

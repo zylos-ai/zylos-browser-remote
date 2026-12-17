@@ -19,6 +19,8 @@ after(() => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+const task = { endpointId: "e1", taskId: "t1" };
+const owned = () => ({ endpointId: "e1", agentTurn: "t1" });
 const sha = (b) => crypto.createHash("sha256").update(b).digest("hex");
 const files = () => fs.readdirSync(dir).filter((n) => n.startsWith("upload-"));
 const meta = { ref: "r1", name: "big report.bin", mimeType: "application/octet-stream" };
@@ -31,18 +33,18 @@ function send(store, owner, bytes, size = bytes.length, chunk = 1024 * 1024) {
 }
 
 test("a verified upload is claimed into the task scope and cleaned with it", () => {
-  const owner = {};
+  const owner = owned();
   const bytes = crypto.randomBytes(3 * 1024 * 1024 + 17);
   const { uploadId, done } = send(uploads, owner, bytes);
   assert.equal(done.bytes, bytes.length);
-  const scope = new AttachmentScope();
+  const scope = new AttachmentScope(task);
   const ref = { type: "file", id: "f1", name: meta.name, mimeType: meta.mimeType, bytes: bytes.length, uploadId, sha256: sha(bytes) };
   const out = materializeAttachments({ results: [{ result: { downloaded: true, file: ref } }] }, scope);
   const file = out.results[0].result.file;
   assert.equal(file.fileReadRequired, true);
   assert.equal(file.uploadId, undefined);
   assert.equal(file.sha256, sha(bytes));
-  assert.match(path.basename(file.path), /^attachment-.*\.bin$/);
+  assert.match(path.basename(file.path), /^download-.*\.bin$/);
   assert.deepEqual(fs.readFileSync(file.path), bytes);
   assert.deepEqual(files(), []);
   // A token is single use.
@@ -52,20 +54,20 @@ test("a verified upload is claimed into the task scope and cleaned with it", () 
 });
 
 test("claims require the declared metadata, a matching hash and a relay token", () => {
-  const owner = {};
+  const owner = owned();
   const bytes = crypto.randomBytes(1000);
   const { uploadId } = send(uploads, owner, bytes);
   const ref = { type: "file", id: "f1", name: meta.name, mimeType: meta.mimeType, bytes: 1000, uploadId, sha256: sha(bytes) };
   for (const bad of [{ name: "other.bin" }, { bytes: 999 }, { sha256: "0".repeat(64) }, { uploadId: "../../etc/passwd" }, { path: "/tmp/x" }, { mimeType: "image/png" }])
     assert.throws(() => materializeAttachments({ file: { ...ref, ...bad } }));
   assert.equal(files().length, 1, "failed claims leave the upload claimable");
-  materializeAttachments({ file: ref }, new AttachmentScope()).file;
+  materializeAttachments({ file: ref }, new AttachmentScope(task)).file;
   assert.deepEqual(files(), []);
 });
 
 test("size, hash, order, ownership and limit violations discard the temp file", () => {
   const store = new UploadStore();
-  const owner = {};
+  const owner = owned();
   const b64 = Buffer.from("abc").toString("base64");
   let id = store.start(owner, meta).uploadId;
   assert.throws(() => store.chunk(owner, { uploadId: id, seq: 1, data: b64 }), { code: "UPLOAD_BAD_CHUNK" });
@@ -86,9 +88,21 @@ test("size, hash, order, ownership and limit violations discard the temp file", 
   assert.equal(store.size, 0);
 });
 
+test("only the uploading endpoint's own task can claim an upload; none outside a task", () => {
+  const store = new UploadStore();
+  assert.throws(() => store.start({ endpointId: "e1", agentTurn: null }, meta), { code: "UPLOAD_NO_TASK" });
+  const bytes = crypto.randomBytes(512);
+  const { uploadId } = send(store, owned(), bytes);
+  const ref = { uploadId, name: meta.name, mimeType: meta.mimeType, bytes: bytes.length, sha256: sha(bytes) };
+  for (const scope of [undefined, {}, { endpointId: "e2", taskId: "t1" }, { endpointId: "e1", taskId: "t2" }])
+    assert.throws(() => store.claim(ref, scope), { code: "UPLOAD_NOT_FOUND" });
+  assert.equal(store.claim(ref, task).token, uploadId);
+  store.clear();
+});
+
 test("disconnect drops unfinished uploads; abort is owner-scoped", () => {
   const store = new UploadStore();
-  const a = {}, b = {};
+  const a = owned(), b = owned();
   const one = store.start(a, meta).uploadId;
   store.start(a, { ...meta, ref: "r2" });
   assert.throws(() => store.start(a, { ...meta, ref: "r3" }), { code: "UPLOAD_BUSY" });
@@ -103,7 +117,7 @@ test("disconnect drops unfinished uploads; abort is owner-scoped", () => {
 
 test("abort discards a completed, unclaimed upload at once; only its owner can", () => {
   const store = new UploadStore();
-  const a = {}, b = {};
+  const a = owned(), b = owned();
   const bytes = crypto.randomBytes(2048);
   const { uploadId } = send(store, a, bytes);
   assert.equal(files().length, 1);
@@ -113,6 +127,30 @@ test("abort discards a completed, unclaimed upload at once; only its owner can",
   assert.equal(store.size, 0);
   assert.deepEqual(files(), []);
   assert.throws(() => store.claim({ uploadId, name: meta.name, mimeType: meta.mimeType, bytes: bytes.length, sha256: sha(bytes) }), { code: "UPLOAD_NOT_FOUND" });
+});
+
+test("declared sizes of in-progress uploads reserve store capacity; claimed downloads still count", () => {
+  const store = new UploadStore();
+  const mib = 1024 * 1024;
+  process.env.BROWSER_REMOTE_UPLOAD_STORE_BYTES = String(20 * mib);
+  try {
+    // Two concurrent 12 MiB uploads would overrun a 20 MiB store: the second is refused up front.
+    store.start(owned(), { ...meta, size: 12 * mib });
+    assert.throws(() => store.start(owned(), { ...meta, ref: "r2", size: 12 * mib }), { code: "UPLOAD_STORAGE_FULL" });
+    store.clear();
+    // A claimed download leaves the upload store's budget only when its task deletes it.
+    const bytes = crypto.randomBytes(9 * mib);
+    const { uploadId } = send(uploads, owned(), bytes);
+    const scope = new AttachmentScope(task);
+    const out = materializeAttachments({ file: { type: "file", id: "f", name: meta.name, mimeType: meta.mimeType, bytes: bytes.length, uploadId, sha256: sha(bytes) } }, scope);
+    assert.match(path.basename(out.file.path), /^download-/);
+    assert.throws(() => store.start(owned(), { ...meta, size: 12 * mib }), { code: "UPLOAD_STORAGE_FULL" });
+    scope.close();
+    store.start(owned(), { ...meta, size: 12 * mib });
+  } finally {
+    delete process.env.BROWSER_REMOTE_UPLOAD_STORE_BYTES;
+    store.clear();
+  }
 });
 
 async function connect(t, protocol = SUBPROTOCOL) {
@@ -142,8 +180,10 @@ async function connect(t, protocol = SUBPROTOCOL) {
 }
 
 test("the lane advertises the capability and streams a file with windowed acks", async (t) => {
-  const { ws, ready, next } = await connect(t);
+  const { ext, ws, ready, next } = await connect(t);
   assert.ok(ready.capabilities.includes(UPLOAD_CAPABILITY));
+  const conn = [...ext.conns.values()][0];
+  conn.agentTurn = "t1"; // uploads belong to the endpoint's current task
   assert.equal(ready.upload.maxBytes, 12 * 1024 * 1024);
   assert.equal(ready.upload.window, 4);
   const bytes = crypto.randomBytes(5 * 1024 * 1024 + 3);
@@ -162,13 +202,14 @@ test("the lane advertises the capability and streams a file with windowed acks",
   ws.send(JSON.stringify({ type: "upload-end", uploadId: started.uploadId, bytes: bytes.length, sha256: sha(bytes) }));
   const done = await next((f) => f.type === "upload-ack");
   assert.deepEqual(done, { type: "upload-ack", state: "complete", uploadId: started.uploadId, bytes: bytes.length, sha256: sha(bytes) });
-  const out = materializeAttachments({ type: "file", id: "x", name: meta.name, mimeType: meta.mimeType, bytes: bytes.length, uploadId: started.uploadId, sha256: sha(bytes) }, new AttachmentScope());
+  const out = materializeAttachments({ type: "file", id: "x", name: meta.name, mimeType: meta.mimeType, bytes: bytes.length, uploadId: started.uploadId, sha256: sha(bytes) }, new AttachmentScope({ endpointId: conn.endpointId, taskId: "t1" }));
   assert.deepEqual(fs.readFileSync(out.path), bytes);
   fs.unlinkSync(out.path);
 });
 
 test("closing the socket mid-upload deletes the partial file", async (t) => {
   const { ext, ws, next } = await connect(t);
+  [...ext.conns.values()][0].agentTurn = "t1";
   ws.send(JSON.stringify({ type: "upload-start", ...meta }));
   const { uploadId } = await next((f) => f.type === "upload-ack");
   ws.send(JSON.stringify({ type: "upload-chunk", uploadId, seq: 0, data: "AAAA" }));
