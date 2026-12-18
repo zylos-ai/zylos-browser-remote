@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Large task downloads (OPENM-1133): default upload limit 500 MiB
+  (`BROWSER_REMOTE_MAX_UPLOAD_BYTES`), store 1 GiB, and a 900 s budget for
+  `download-file` in the execution deadline. **Upgrade together with
+  zylos-browser-extension's matching release**: an older extension times out on
+  large files before reaching the new limit.
 - Task download log `downloads.jsonl` (one line per file delivered to the Agent) and `name (n).ext`
   numbering for same-named files in one task (`originalName` keeps the label).
 - `upload-abort` also deletes a completed upload that was not claimed (the extension will not deliver
@@ -15,7 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When a task ends (`agent-turn-end`), the relay deletes that task's unclaimed uploads at once,
   finished or not.
 - Document one-time task file downloads (any type; up to the advertised chunked-upload maximum, default
-  128 MiB, with `upload-chunks-v1` extensions, otherwise 5,250,000 bytes) from supporting extensions and
+  500 MiB, with `upload-chunks-v1` extensions, otherwise 5,250,000 bytes) from supporting extensions and
   test private file delivery and cleanup through the existing attachment scope
   (OPENM-1133).
 

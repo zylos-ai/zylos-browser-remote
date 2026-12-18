@@ -35,8 +35,9 @@ const UPLOAD_CAPABILITY = "upload-chunks-v1";
 const MIB = 1024 * 1024;
 const CHUNK_BYTES = MIB; // Advertised; a chunk may be at most 2x this.
 const WINDOW = 4;
-const DEFAULT_MAX_BYTES = 128 * MIB;
-const DEFAULT_STORE_BYTES = 320 * MIB;
+const DEFAULT_MAX_BYTES = 500 * MIB;
+// Two uploads may run at once per browser (MAX_ACTIVE_PER_OWNER).
+const DEFAULT_STORE_BYTES = 1024 * MIB;
 const IDLE_MS = 60_000;
 const COMPLETE_TTL_MS = 10 * 60_000;
 const MAX_ACTIVE_PER_OWNER = 2;

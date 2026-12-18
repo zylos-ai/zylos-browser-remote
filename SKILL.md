@@ -297,8 +297,8 @@ not display another reply in the extension while the receipt is retained.
 The extension performs browser input, observations and completion. Do not execute
 actions yourself or poll for state. Do not impose your own command/task deadline;
 the relay applies a fallback execution deadline per decision, 60s above the
-extension's own round watchdog (120s + per action max(`timeoutMs` or 60s,
-`params.timeoutMs`) + 15s), uncapped; rounds with recover-control,
+extension's own round watchdog (120s + per action max(`timeoutMs` or 60s — 900s for
+`download-file` —, `params.timeoutMs`) + 15s), uncapped; rounds with recover-control,
 inspect-recovery-frames or use-current-tab get a fixed 15 minutes. Allow enough output for the returned
 schema/state (roughly 12,000 tokens). Prefer an initial wait of at least 10 seconds;
 if the shell yields a running process, wait on that same process until a result
@@ -416,7 +416,7 @@ When the owner requests a file download, check that the extension
 offers `download-file`. It supports one attempt per task on interactive sites
 for one file of any type. Extensions that use chunked uploads
 (`upload-chunks-v1`) deliver files up to this Remote's advertised maximum
-(`BROWSER_REMOTE_MAX_UPLOAD_BYTES`, default 128 MiB); older extensions keep the
+(`BROWSER_REMOTE_MAX_UPLOAD_BYTES`, default 500 MiB); older extensions keep the
 single-message limit of 5,250,000 bytes (about 5 MiB). A larger file fails with
 `DOWNLOAD_TOO_LARGE` and only its name and size; tell the owner and ask for a
 smaller export. Use the existing task and site

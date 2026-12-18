@@ -34,6 +34,8 @@ test("deadline mirrors the extension round watchdog plus a 60s margin; only unti
   for (const method of ["recover-control", "inspect-recovery-frames", "use-current-tab"])
     assert.equal(executionDeadlineMs({ actions: [{ method }] }), 900_000);
   assert.equal(executionDeadlineMs({ timeoutMs: 1e9, actions: "x" }), 180_000); // no decision-level budget
+  assert.equal(executionDeadlineMs({ actions: [{ method: "download-file" }] }), 1_095_000); // 120+900+15+60: a large file streams while bytes flow
+  assert.equal(executionDeadlineMs({ actions: [{ method: "download-file", timeoutMs: 30_000 }] }), 225_000);
 });
 
 test("an extension that never reports: the waiter expires with EXECUTION_TIMEOUT and agent-cancel is sent", async (t) => {
