@@ -1,6 +1,6 @@
 ---
 name: browser-remote
-version: 0.15.0
+version: 0.14.1
 description: >-
   Use the owner's connected Zylos Browser extension for authorized web tasks
   from any chat channel or extension request. Also use when a webpage step is

@@ -7,9 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.15.0] - 2026-12-18
+## [0.14.1] - 2026-12-18
 
-Upgrade together with zylos-browser-extension 0.21.0 for task file downloads up to
+Upgrade together with zylos-browser-extension 0.20.4 for task file downloads up to
 500 MiB. With an older extension, large downloads time out before reaching the new limit.
 
 ### Added
