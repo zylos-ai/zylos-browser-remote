@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-18
+
+Upgrade together with zylos-browser-extension 0.21.0 for task file downloads up to
+500 MiB. With an older extension, large downloads time out before reaching the new limit.
+
 ### Added
 - Large task downloads (OPENM-1133): default upload limit 500 MiB
   (`BROWSER_REMOTE_MAX_UPLOAD_BYTES`), store 1 GiB, and a 900 s budget for
