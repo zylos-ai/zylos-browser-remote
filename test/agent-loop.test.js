@@ -244,8 +244,8 @@ test("opaque decision contract travels through C4, attachments stay on Agent hos
   );
   await waitFor(() => relay.monitor.runs[0].status === "delivered");
   for (const file of [
-    envelope.message.content[1].path,
-    attachment.path,
+    path.join(dataDir(), envelope.message.content[1].path),
+    path.join(dataDir(), attachment.path),
     JSON.parse(stdout).next.execution.observation.file.path,
   ])
     assert.equal(

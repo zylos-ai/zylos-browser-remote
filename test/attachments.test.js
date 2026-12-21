@@ -143,7 +143,7 @@ test("new observations preserve existing files regardless of age and respect a b
   const first = materializeAttachments(file).path;
   for (let i = 0; i < 13; i++) materializeAttachments(image);
   assert.equal(
-    fs.readFileSync(first, "utf8"),
+    fs.readFileSync(path.join(dataDir(), first), "utf8"),
     "附件原文",
     "another browser must not evict a live task's file",
   );
@@ -157,7 +157,7 @@ test("new observations preserve existing files regardless of age and respect a b
   fs.writeFileSync(full, "");
   fs.truncateSync(full, 128 * 1024 * 1024);
   assert.throws(() => materializeAttachments(file), /storage is full/);
-  assert.equal(fs.existsSync(first), true);
+  assert.equal(fs.existsSync(path.join(dataDir(), first)), true);
   fs.unlinkSync(full);
 });
 
