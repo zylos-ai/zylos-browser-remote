@@ -228,7 +228,7 @@ for (const code of [
       taskId: "task",
       status: "interrupted",
     });
-    assert.equal(fs.existsSync(saved), false);
+    assert.equal(fs.existsSync(path.join(dataDir(), saved)), false);
   });
 
 for (const [name, mimeType, suffix] of [
