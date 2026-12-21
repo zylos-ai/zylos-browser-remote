@@ -28,9 +28,7 @@
 
 import fs from "fs";
 import path from "path";
-import os from "os";
-
-const CONFIG_PATH = path.join(os.homedir(), 'zylos/components/browser-remote/config.json');
+import { configPath } from "../src/lib/config.js";
 
 function readStdin() {
   return new Promise((resolve, reject) => {
@@ -72,16 +70,17 @@ function readStdin() {
     return;
   }
 
-  const config = fs.existsSync(CONFIG_PATH)
-    ? JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'))
+  const file = configPath();
+  const config = fs.existsSync(file)
+    ? JSON.parse(fs.readFileSync(file, 'utf8'))
     : { enabled: true };
 
   for (const [key, value] of Object.entries(collected)) {
     config[key.toLowerCase()] = value;
   }
 
-  fs.mkdirSync(path.dirname(CONFIG_PATH), { recursive: true, mode: 0o700 });
-  fs.writeFileSync(CONFIG_PATH, JSON.stringify(config, null, 2) + '\n', { mode: 0o600 });
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(file, JSON.stringify(config, null, 2) + '\n', { mode: 0o600 });
 
   // Names only — a value could be a secret.
   console.log(`[configure] Stored ${keys.length} setting(s): ${keys.join(', ')}`);

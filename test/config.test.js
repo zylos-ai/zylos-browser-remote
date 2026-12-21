@@ -33,6 +33,8 @@ function withConfig(contents, run) {
     );
   }
   const savedHome = process.env.HOME;
+  const savedZylosDir = process.env.ZYLOS_DIR;
+  delete process.env.ZYLOS_DIR;
   const savedEnv = {};
   for (const name of CONFIG_ENV) {
     savedEnv[name] = process.env[name];
@@ -49,6 +51,7 @@ function withConfig(contents, run) {
     console.warn = realWarn;
     config.resetConfigCache();
     process.env.HOME = savedHome;
+    if (savedZylosDir !== undefined) process.env.ZYLOS_DIR = savedZylosDir;
     for (const name of CONFIG_ENV) {
       if (savedEnv[name] === undefined) delete process.env[name];
       else process.env[name] = savedEnv[name];
@@ -187,6 +190,8 @@ test("start() honours config.json: activity is off when the file says so", async
     JSON.stringify({ activityEnabled: false }),
   );
   const savedHome = process.env.HOME;
+  const savedZylosDir = process.env.ZYLOS_DIR;
+  delete process.env.ZYLOS_DIR;
   const savedActivity = process.env.BROWSER_REMOTE_ACTIVITY;
   delete process.env.BROWSER_REMOTE_ACTIVITY;
   process.env.HOME = home;
@@ -200,6 +205,7 @@ test("start() honours config.json: activity is off when the file says so", async
     relay?.close();
     config.resetConfigCache();
     process.env.HOME = savedHome;
+    if (savedZylosDir !== undefined) process.env.ZYLOS_DIR = savedZylosDir;
     if (savedActivity === undefined) delete process.env.BROWSER_REMOTE_ACTIVITY;
     else process.env.BROWSER_REMOTE_ACTIVITY = savedActivity;
     fs.rmSync(home, { recursive: true, force: true });
@@ -212,6 +218,8 @@ test("start() leaves activity on when nothing disables it", async () => {
     recursive: true,
   });
   const savedHome = process.env.HOME;
+  const savedZylosDir = process.env.ZYLOS_DIR;
+  delete process.env.ZYLOS_DIR;
   const savedActivity = process.env.BROWSER_REMOTE_ACTIVITY;
   delete process.env.BROWSER_REMOTE_ACTIVITY;
   process.env.HOME = home;
@@ -224,6 +232,7 @@ test("start() leaves activity on when nothing disables it", async () => {
     relay?.close();
     config.resetConfigCache();
     process.env.HOME = savedHome;
+    if (savedZylosDir !== undefined) process.env.ZYLOS_DIR = savedZylosDir;
     if (savedActivity === undefined) delete process.env.BROWSER_REMOTE_ACTIVITY;
     else process.env.BROWSER_REMOTE_ACTIVITY = savedActivity;
     fs.rmSync(home, { recursive: true, force: true });

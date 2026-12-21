@@ -3,11 +3,14 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { dataDir } from "../src/lib/config.js";
+import { mediaDir } from "../src/lib/media.js";
 import crypto from "node:crypto";
 import { once } from "node:events";
 import WebSocket from "ws";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "br-uploads-"));
+process.env.ZYLOS_DIR = dir;
 process.env.BROWSER_REMOTE_OBS_DIR = dir;
 process.env.BROWSER_REMOTE_MAX_UPLOAD_BYTES = String(12 * 1024 * 1024);
 const { UploadStore, uploads, UPLOAD_CAPABILITY } = await import("../scripts/uploads.js");
@@ -22,7 +25,7 @@ after(() => {
 const task = { endpointId: "e1", taskId: "t1" };
 const owned = () => ({ endpointId: "e1", agentTurn: "t1" });
 const sha = (b) => crypto.createHash("sha256").update(b).digest("hex");
-const files = () => fs.readdirSync(dir).filter((n) => n.startsWith("upload-"));
+const files = () => fs.readdirSync(mediaDir()).filter((n) => n.startsWith("upload-"));
 const meta = { ref: "r1", name: "big report.bin", mimeType: "application/octet-stream" };
 
 function send(store, owner, bytes, size = bytes.length, chunk = 1024 * 1024) {
@@ -45,12 +48,12 @@ test("a verified upload is claimed into the task scope and cleaned with it", () 
   assert.equal(file.uploadId, undefined);
   assert.equal(file.sha256, sha(bytes));
   assert.match(path.basename(file.path), /^download-.*\.bin$/);
-  assert.deepEqual(fs.readFileSync(file.path), bytes);
+  assert.deepEqual(fs.readFileSync(path.join(dataDir(), file.path)), bytes);
   assert.deepEqual(files(), []);
   // A token is single use.
   assert.throws(() => materializeAttachments({ file: ref }, scope));
   scope.close();
-  assert.equal(fs.existsSync(file.path), false);
+  assert.equal(fs.existsSync(path.join(dataDir(), file.path)), false);
 });
 
 test("claims require the declared metadata, a matching hash and a relay token", () => {
@@ -173,7 +176,7 @@ test("uploads without a declared size cannot overrun the store", () => {
     fill(b, one, 11);
     assert.throws(() => fill(c, two, 11), { code: "UPLOAD_STORAGE_FULL" });
     assert.equal(files().length, 1, "the refused upload's temp file is deleted");
-    const used = files().reduce((n, f) => n + fs.statSync(path.join(dir, f)).size, 0);
+    const used = files().reduce((n, f) => n + fs.statSync(path.join(mediaDir(), f)).size, 0);
     assert.ok(used <= 20 * mib);
   } finally {
     delete process.env.BROWSER_REMOTE_UPLOAD_STORE_BYTES;
@@ -266,8 +269,8 @@ test("the lane advertises the capability and streams a file with windowed acks",
   const done = await next((f) => f.type === "upload-ack");
   assert.deepEqual(done, { type: "upload-ack", state: "complete", uploadId: started.uploadId, bytes: bytes.length, sha256: sha(bytes) });
   const out = materializeAttachments({ type: "file", id: "x", name: meta.name, mimeType: meta.mimeType, bytes: bytes.length, uploadId: started.uploadId, sha256: sha(bytes) }, new AttachmentScope({ endpointId: conn.endpointId, taskId: "t1" }));
-  assert.deepEqual(fs.readFileSync(out.path), bytes);
-  fs.unlinkSync(out.path);
+  assert.deepEqual(fs.readFileSync(path.join(dataDir(), out.path)), bytes);
+  fs.unlinkSync(path.join(dataDir(), out.path));
 });
 
 test("closing the socket mid-upload deletes the partial file", async (t) => {

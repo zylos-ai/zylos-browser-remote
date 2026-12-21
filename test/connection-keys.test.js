@@ -28,7 +28,7 @@ function tempKeysFile(t) {
 }
 
 async function relayFor(t) {
-  const relay = await start({ extPort: 0, agentPort: 0, monitor: true, onRequest: async () => ({ ok: true }) });
+  const relay = await start({ extPort: 0, agentPort: 0, agentSocket: null, monitor: true, onRequest: async () => ({ ok: true }) });
   t.after(() => relay.close());
   return relay;
 }

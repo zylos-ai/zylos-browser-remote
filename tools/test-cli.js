@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { dataDir } from "../src/lib/config.js";
 import { spawnSync } from "node:child_process";
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "remote-cli-"));
+process.env.ZYLOS_DIR = dir;
 process.env.BROWSER_REMOTE_OBS_DIR = path.join(dir, "images");
 import { materializeImages } from "../scripts/attachments.js";
 import { verifyKey, loadKeys } from "../src/lib/keys.js";
@@ -36,9 +38,9 @@ try {
   const shot = result.observation.page.screenshot;
   assert.equal(shot.data, undefined);
   assert.equal(shot.imageReadRequired, true);
-  assert.deepEqual(fs.readFileSync(shot.path), image);
+  assert.deepEqual(fs.readFileSync(path.join(dataDir(), shot.path)), image);
   assert(!JSON.stringify(result).includes(raw.data));
-  assert.equal(fs.statSync(shot.path).mode & 0o777, 0o600);
+  assert.equal(fs.statSync(path.join(dataDir(), shot.path)).mode & 0o777, 0o600);
   assert.throws(
     () => materializeImages({ mimeType: "image/jpeg", data: raw.data }),
     /Invalid/,

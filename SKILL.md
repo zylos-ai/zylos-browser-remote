@@ -27,13 +27,17 @@ lifecycle:
 
 # The extension lane is the ONLY public surface. Caddy strips the prefix, so
 # the lane receives its single internal path, /ext, and refuses everything
-# else itself. The agent lane (:3803) is loopback-only and must never be
+# else itself. The private agent lane listens on loopback and a Unix socket and must never be
 # routed publicly. See docs/DESIGN.md §5.
 http_routes:
   - path: /browser-remote/*
     type: reverse_proxy
     target: 127.0.0.1:3802
     strip_prefix: /browser-remote
+
+sandbox:
+  public_web:
+    routes: [/browser-remote]
 
 upgrade:
   repo: zylos-ai/zylos-browser-remote
@@ -434,8 +438,9 @@ materializes them on the Agent host and replaces `data` with `path`, `bytes` and
 Agent's image or file tools; JSON metadata alone is not its content. PNG, JPEG,
 WebP and GIF use image blocks; other formats (including SVG/HEIC) use file blocks.
 Uploaded files retain safe filename suffixes for format-specific readers. Separate
-Agent containers need shared filesystem access. `BROWSER_REMOTE_OBS_DIR` selects
-the temporary directory. Files remain available across the current task's rounds
+Agent containers need shared filesystem access. Task media is stored in the
+component data directory under `media/`. `BROWSER_REMOTE_OBS_DIR` selects the
+download log directory. Files remain available across the current task's rounds
 and are deleted when the task ends, stops, is replaced, terminally disconnects,
 or the service shuts down normally. Eligible transport suspension retains the
 same task's files across suspension and successful resume until terminal cleanup;

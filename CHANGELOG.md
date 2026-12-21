@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Support the sandbox Public Web route for browser extensions and a private
+  Unix socket for local Agent commands.
+
+### Changed
+- Resolve component state through `ZYLOS_DIR` and keep task attachments in
+  the component media directory so the host Agent can read them.
+  `BROWSER_REMOTE_OBS_DIR` now changes only the observation log location.
+
 ## [0.14.1] - 2026-12-18
 
 Upgrade together with zylos-browser-extension 0.20.4 for task file downloads up to

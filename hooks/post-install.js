@@ -18,13 +18,13 @@
 
 import fs from "fs";
 import path from "path";
-import os from "os";
+import { dataDir } from "../src/lib/config.js";
 
-const DATA_DIR = path.join(os.homedir(), 'zylos/components/browser-remote');
+const DATA_DIR = dataDir();
 
 // 0700 throughout: keys.json holds connection secrets and observations/
 // holds page captures from the owner's browser. Neither is group-readable.
-const DIRS = [DATA_DIR, path.join(DATA_DIR, 'logs'), path.join(DATA_DIR, 'observations')];
+const DIRS = [DATA_DIR, path.join(DATA_DIR, 'logs'), path.join(DATA_DIR, 'observations'), path.join(DATA_DIR, 'media')];
 
 for (const dir of DIRS) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });

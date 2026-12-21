@@ -15,7 +15,7 @@
 //
 // The extension keeps at most `window` unacknowledged chunks in flight, so
 // neither side buffers the whole file. The relay writes each chunk to a temp
-// file below the observation directory as it arrives and hashes it
+// file below the media directory as it arrives and hashes it
 // incrementally. The uploadId is a relay-generated random token, sent only to
 // the uploading connection; the decision envelope later names it in a
 // {type:"file", uploadId, sha256, ...} attachment and materializeAttachments()
@@ -27,9 +27,9 @@
 // ends. Otherwise a completed upload nobody claimed is deleted after COMPLETE_TTL_MS (it survives a transport resume in between, because a
 // retained decision envelope may be replayed on the new connection).
 import fs from "fs";
-import os from "os";
 import path from "path";
 import crypto from "crypto";
+import { mediaDir } from "../src/lib/media.js";
 
 const UPLOAD_CAPABILITY = "upload-chunks-v1";
 const MIB = 1024 * 1024;
@@ -47,13 +47,6 @@ const REF_RE = /^[A-Za-z0-9._:-]{1,128}$/;
 const TOKEN_RE = /^[0-9a-f]{32}$/;
 const SHA_RE = /^[0-9a-f]{64}$/;
 
-function obsDir() {
-  return path.resolve(
-    process.env.BROWSER_REMOTE_OBS_DIR ||
-      path.join(os.homedir(), "zylos", "components", "browser-remote", "observations"),
-  );
-}
-
 function envBytes(name, fallback) {
   const n = Number(process.env[name]);
   return Number.isSafeInteger(n) && n > 0 ? n : fallback;
@@ -67,7 +60,7 @@ function uploadStoreBytes() {
   return Math.max(envBytes("BROWSER_REMOTE_UPLOAD_STORE_BYTES", DEFAULT_STORE_BYTES), maxUploadBytes());
 }
 
-// Everything the relay keeps on disk below the observation directory.
+// Everything the relay keeps on disk below the media directory.
 function storedBytes(dir) {
   let names;
   try {
@@ -117,7 +110,7 @@ class UploadStore {
     for (const upload of this.uploads.values())
       if (upload.owner === owner && upload.state === "receiving") active++;
     if (active >= MAX_ACTIVE_PER_OWNER) throw failure("UPLOAD_BUSY");
-    const dir = obsDir();
+    const dir = mediaDir();
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     // Other uploads that declared a size reserve what they have yet to write,
     // so concurrent known-size uploads cannot jointly overrun the store.

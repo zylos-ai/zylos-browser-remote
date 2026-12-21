@@ -20,10 +20,10 @@
 
 import fs from "fs";
 import path from "path";
-import os from "os";
+import { dataDir } from "../src/lib/config.js";
 
-const DATA_DIR = path.join(os.homedir(), 'zylos/components/browser-remote');
-const DIRS = [DATA_DIR, path.join(DATA_DIR, 'logs'), path.join(DATA_DIR, 'observations')];
+const DATA_DIR = dataDir();
+const DIRS = [DATA_DIR, path.join(DATA_DIR, 'logs'), path.join(DATA_DIR, 'observations'), path.join(DATA_DIR, 'media')];
 
 let migrated = false;
 

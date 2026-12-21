@@ -3,12 +3,14 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { dataDir } from "../src/lib/config.js";
 import { once } from "node:events";
 import { spawn } from "node:child_process";
 import WebSocket from "ws";
 import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "br-loop-"));
+process.env.ZYLOS_DIR = tmp;
 process.env.BROWSER_REMOTE_OBS_DIR = path.join(tmp, "images");
 process.env.BROWSER_REMOTE_KEY = "ef".repeat(32);
 process.env.ZYLOS_C4_RECEIVE = path.join(tmp, "c4.js");
@@ -37,7 +39,7 @@ const waitFor = async (predicate) => {
 };
 
 test("opaque decision contract travels through C4, attachments stay on Agent host, and responses use a correlated CLI", async (t) => {
-  const relay = await start({ extPort: 0, agentPort: 0, monitor: true });
+  const relay = await start({ extPort: 0, agentPort: 0, agentSocket: null, monitor: true });
   const ws = new WebSocket(
     `ws://127.0.0.1:${relay.ext.server.address().port}/ext`,
     ["zylos-browser-remote.v3", `key.${process.env.BROWSER_REMOTE_KEY}`],
@@ -138,7 +140,7 @@ test("opaque decision contract travels through C4, attachments stay on Agent hos
   const content = args[args.indexOf("--content") + 1];
   assert.ok(
     content.startsWith(
-      `[Browser] [Extension decision request ${relay.ext.connectedIds()[0]}/request-1`,
+      `<current-message>\n[Browser] [Extension decision request ${relay.ext.connectedIds()[0]}/request-1`,
     ),
   );
   assert.ok(content.includes("scripts/decision.js"));
@@ -151,25 +153,32 @@ test("opaque decision contract travels through C4, attachments stay on Agent hos
   assert.ok(content.includes("$(literal)"));
   assert.ok(!content.includes(image.toString("base64")));
   assert.ok(!content.includes(file.data));
-  const envelope = JSON.parse(content.split("Extension request:\n")[1]);
+  const envelope = JSON.parse(content.split("Extension request:\n")[1].split("\n")[0]);
   assert.equal(envelope.version, 2);
   assert.equal(envelope.payload, undefined);
   assert.equal(envelope.text, undefined);
   assert.equal(content.split("PAGE_BODY_ONCE").length, 2);
   assert.equal(content.split("Read my page $(literal)").length, 2);
   const attachment = envelope.execution.unknownFutureTool.nested;
+  const suffix = content.slice(content.lastIndexOf("</current-message>") + "</current-message>".length);
+  const markers = suffix.split(/((?:^|\s)---- (?:file|image):[ \t]+)/);
+  assert.equal(markers.length, 5);
+  assert.match(markers[1], /---- file:/);
+  assert.equal(markers[2].trimEnd(), path.join(dataDir(), envelope.message.content[1].path));
+  assert.match(markers[3], /---- image:/);
+  assert.equal(markers[4].trimEnd(), path.join(dataDir(), attachment.path));
   assert.deepEqual(
-    fs.readFileSync(envelope.message.content[1].path),
+    fs.readFileSync(path.join(dataDir(), envelope.message.content[1].path)),
     fileBytes,
   );
   assert.equal(envelope.message.content[1].fileReadRequired, true);
   assert.equal(envelope.message.content[2].text, "Selected passage");
   assert.equal(attachment.imageReadRequired, true);
   assert.equal(attachment.data, undefined);
-  assert.deepEqual(fs.readFileSync(attachment.path), image);
+  assert.deepEqual(fs.readFileSync(path.join(dataDir(), attachment.path)), image);
   assert.equal(
     path.dirname(attachment.path),
-    process.env.BROWSER_REMOTE_OBS_DIR,
+    "media",
   );
   ws.send(JSON.stringify(request));
   const endpoint = relay.ext.connectedIds()[0];
@@ -235,8 +244,8 @@ test("opaque decision contract travels through C4, attachments stay on Agent hos
   );
   await waitFor(() => relay.monitor.runs[0].status === "delivered");
   for (const file of [
-    envelope.message.content[1].path,
-    attachment.path,
+    path.join(dataDir(), envelope.message.content[1].path),
+    path.join(dataDir(), attachment.path),
     JSON.parse(stdout).next.execution.observation.file.path,
   ])
     assert.equal(
