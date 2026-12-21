@@ -218,7 +218,7 @@ async function finalReplyScenario(t, useC4) {
   process.env.BROWSER_REMOTE_KEY = "cd".repeat(32);
   const relay = await start({
     extPort: 0,
-    agentPort: 0,
+    agentPort: 0, agentSocket: null,
     onRequest: async () => ({ ok: true }),
   });
   const ws = new WebSocket(
@@ -386,7 +386,7 @@ test(
     process.env.BROWSER_REMOTE_KEY = "ef".repeat(32);
     const relay = await start({
       extPort: 0,
-      agentPort: 0,
+      agentPort: 0, agentSocket: null,
       onRequest: async () => ({ ok: true }),
     });
     const ws = new WebSocket(

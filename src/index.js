@@ -1,17 +1,18 @@
 // One process: authenticated extension ingress and private Agent decision HTTP.
-import os from "os";
 import path from "path";
 import { realpathSync } from "fs";
 import { fileURLToPath } from "url";
 import { spawn } from "child_process";
 import { ExtLane } from "./lib/ext-lane.js";
+import { agentSocketPath } from "./lib/agent-socket.js";
 import { AgentLane } from "./lib/agent-lane.js";
 import { loadKeys, keysFile } from "./lib/keys.js";
 import { Monitor } from "./lib/monitor.js";
 import { IncidentEvidence, bestEffortEvidence } from "./lib/incident-evidence.js";
 import { AgentTrace } from "./lib/agent-trace.js";
 import { AgentActivity } from "./lib/agent-activity.js";
-import { materializeAttachments } from "../scripts/attachments.js";
+import { attachmentPath } from "./lib/media.js";
+import { isMaterializedAttachment, materializeAttachments } from "../scripts/attachments.js";
 import { AgentExchange } from "./lib/agent-exchange.js";
 import { replyCommands } from "../scripts/reply-route.js";
 import { interruptAgent } from "./lib/agent-interrupt.js";
@@ -37,17 +38,6 @@ const EXT_PORT = Number(process.env.BROWSER_REMOTE_EXT_PORT || 3802);
 const AGENT_PORT = Number(process.env.BROWSER_REMOTE_AGENT_PORT || 3803);
 const EXT_BIND = "127.0.0.1"; // Caddy reaches it on loopback; nothing else should
 
-// The pre-multi-session default, kept for callers that import it. The live
-// path also honours ZYLOS_DIR (see lib/c4.js getC4ReceivePath).
-const DEFAULT_C4_RECEIVE = path.join(
-  os.homedir(),
-  "zylos",
-  ".claude",
-  "skills",
-  "comm-bridge",
-  "scripts",
-  "c4-receive.js",
-);
 const C4_PRIORITY = "2";
 const C4_CONTENT_PREFIX = "[Browser] ";
 const C4_STDERR_KEEP = 2000; // enough to identify a failure, not enough to flood the log
@@ -115,6 +105,12 @@ function directReplies(route) {
   return route?.origin === "agent" && Boolean(route.group) && isMulti();
 }
 
+function xmlEscape(value) {
+  return value.replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;",
+  })[character]);
+}
+
 function deliverRequestToC4(
   { endpointId, chatId, request, activityId, attachmentScope, kind, route, ...rest },
   logFn = log,
@@ -127,14 +123,22 @@ function deliverRequestToC4(
   // Generic Agent adapter: operation schemas and browser rules are opaque
   // extension data. Attachments are materialized on THIS Agent host, never Chrome.
   let envelope;
+  const markers = [];
   try {
-    envelope = JSON.stringify(materializeAttachments(request, attachmentScope));
+    envelope = JSON.stringify(materializeAttachments(request, attachmentScope), (_, value) => {
+      const file = isMaterializedAttachment(value) && attachmentPath(value);
+      if (file) {
+        const type = value.imageReadRequired ? "image" : "file";
+        markers.push(` ---- ${type}: ${xmlEscape(file)}`);
+      }
+      return value;
+    });
   } catch {
     return Promise.resolve({ ok: false, code: "ATTACHMENT_FAILED" });
   }
   const commands = replyCommands(endpointId, request.id, undefined, { direct: directReplies(route) });
   const expires = request.execution?.recovery?.expiresAt;
-  const content =
+  const body =
     kind === "recovery"
       ? (activityId ? `[Browser] [Activity ${activityId}]\n` : "") +
         C4_CONTENT_PREFIX +
@@ -157,6 +161,10 @@ function deliverRequestToC4(
         "Use quoted heredoc delimiters to preserve literal message content. Each command waits for client execution or completion. Actions return the next request and fresh replyCommands in stdout; use the NEW request's commands. End only when finished:true or an explicit stop/disconnect is returned. Do not poll or call browser actions yourself. Execution waits have no fixed deadline; do not impose a total command/task deadline. If the shell yields a running process, keep waiting on that same process. Allow enough output tokens for the schema/state JSON.\n" +
         "The request has three sections: message.content is the owner's input; context.pages contains captured page data; execution contains the extension's rules, tools and current observations. Later rounds reference the same message.id without repeating the body. Optional updates contain additional owner messages for the same running task in send order. Merge them before your next decision and retain completed actions; an old decision may be superseded without executing when new input arrives. Even a done/blocked command may return a next request in this case: keep working until finished:true.\n" +
         `Extension request:\n${envelope}`;
+  const attachmentNote = markers.length
+    ? "\nUse the absolute paths in the attachment markers below to read the files."
+    : "";
+  const content = `<current-message>\n${body}${attachmentNote}\n</current-message>${markers.join("\n")}`;
   if (Buffer.byteLength(content) > 100000)
     return Promise.resolve({ ok: false, code: "AGENT_REQUEST_TOO_LARGE" });
   return routeToSession({ endpointId, chatId, route, content,
@@ -326,6 +334,7 @@ function receiveViaC4({ endpointId, chatId, content, sessionGroup, label }, logF
 function start({
   extPort = EXT_PORT,
   agentPort = AGENT_PORT,
+  agentSocket = agentSocketPath(),
   onRequest = deliverRequestToC4,
   onStop = (event, context) => interruptAgent(event, log, context),
   // The debug trace stays environment-only: ecosystem.config.cjs pins
@@ -404,6 +413,7 @@ function start({
   const agent = new AgentLane({
     extLane: ext,
     port: agentPort,
+    socketPath: agentSocket,
     log,
     monitor: trace,
     exchange,
@@ -534,29 +544,35 @@ function start({
     trace?.extensionEnded({ endpointId, status: "interrupted" });
   });
 
-  return Promise.all([ext.listen(extPort, EXT_BIND), agent.listen()]).then(
+  function close() {
+    activity?.close();
+    agentTrace?.close();
+    exchange.close();
+    agent.close();
+    ext.close();
+    trace?.close();
+  }
+
+  return agent.listen().then(() => ext.listen(extPort, EXT_BIND)).then(
     () => {
       log(
         `ext lane    ws://${EXT_BIND}:${extPort}/ext   (public via /browser-remote/ext)`,
       );
-      log(`agent lane http://127.0.0.1:${agentPort}      (loopback only)`);
+      log(`agent lane http://127.0.0.1:${agentPort}      (private loopback)`);
+      if (agent.socketServer?.listening) log(`agent lane unix:${agentSocket}`);
       return {
         ext,
         agent,
         exchange,
         monitor: trace,
         activity,
-        close() {
-          activity?.close();
-          agentTrace?.close();
-          exchange.close();
-          agent.close();
-          ext.close();
-          trace?.close();
-        },
+        close,
       };
     },
-  );
+  ).catch((error) => {
+    close();
+    throw error;
+  });
 }
 
 // Service entry. This file is the entry point the component spec declares and
@@ -581,12 +597,15 @@ function main() {
   }
   start().then((relay) => {
     for (const sig of ["SIGINT", "SIGTERM"]) {
-      process.on(sig, () => {
+      process.once(sig, () => {
         log(`${sig}: shutting down`);
         relay.close();
         process.exit(0);
       });
     }
+  }).catch((error) => {
+    console.error(`FATAL: cannot start browser remote: ${error.message}`);
+    process.exitCode = 1;
   });
 }
 
@@ -624,7 +643,6 @@ export { endedNotice,
   isMainModule,
   deliverRequestToC4,
   c4ReceivePath,
-  DEFAULT_C4_RECEIVE,
   C4_CHANNEL,
   C4_CONTENT_PREFIX,
 };

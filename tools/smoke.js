@@ -11,7 +11,7 @@ const relay = awaitStart();
 async function awaitStart() {
   const server = await start({
     extPort: 0,
-    agentPort: 0,
+    agentPort: 0, agentSocket: null,
     onRequest: async (m) => {
       requests.push(m);
       return { ok: true };

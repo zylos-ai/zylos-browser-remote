@@ -506,7 +506,8 @@ renamed `name (n).ext` and carry `originalName`. Remote appends one line per
 delivered file to `downloads.jsonl` in the observations directory (mode 0600,
 rotated once at 1 MiB); a log write failure never fails delivery.
 
-`BROWSER_REMOTE_OBS_DIR` selects the temporary observations directory. Files belong
+`BROWSER_REMOTE_OBS_DIR` selects the observation log directory. Attachments use
+paths relative to the component data directory under `media/`. Files belong
 to one browser endpoint and task across all rounds. Completion (done/blocked),
 stop, interruption, disconnect, replacement and orderly shutdown delete that
 task's files. Confirmed intake failure also releases them; uncertain delivery

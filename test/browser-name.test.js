@@ -15,7 +15,7 @@ async function setup(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "br-name-"));
   const saved = process.env.BROWSER_REMOTE_KEYS_FILE;
   process.env.BROWSER_REMOTE_KEYS_FILE = path.join(dir, "keys.json");
-  const relay = await start({ extPort: 0, agentPort: 0, onRequest: async () => ({ ok: true }) });
+  const relay = await start({ extPort: 0, agentPort: 0, agentSocket: null, onRequest: async () => ({ ok: true }) });
   t.after(() => {
     relay.close();
     if (saved === undefined) delete process.env.BROWSER_REMOTE_KEYS_FILE;

@@ -17,8 +17,8 @@
 // therefore resolved lazily rather than at module load -- see dataDir() below.
 
 import fs from "fs";
-import os from "os";
 import path from "path";
+import { zylosDir } from "./c4.js";
 
 // Resolved on every call, never memoised at module load. Under CommonJS the
 // tests forced a re-resolution by deleting require.cache and re-requiring this
@@ -26,7 +26,7 @@ import path from "path";
 // per process. Computing the paths lazily keeps HOME swappable, so a test only
 // has to call resetConfigCache() to get a clean read against a fresh HOME.
 function dataDir() {
-  return path.join(os.homedir(), "zylos", "components", "browser-remote");
+  return path.join(zylosDir(), "components", "browser-remote");
 }
 
 function configPath() {

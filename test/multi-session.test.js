@@ -360,7 +360,7 @@ test("forgetNotice lets a failed notice be sent again", () => {
 test("entry wiring: a recovery push the C4 adapter does not confirm is not marked delivered", async (t) => {
   const { start } = await import("../src/index.js");
   const delivered = [];
-  const relay = await start({ extPort: 0, agentPort: 0,
+  const relay = await start({ extPort: 0, agentPort: 0, agentSocket: null,
     onRequest: async (event) => { delivered.push(event.kind); return { ok: false, code: "C4_DELIVERY_FAILED" }; } });
   t.after(() => relay.close());
   relay.ext.request = async () => ({ accepted: true });

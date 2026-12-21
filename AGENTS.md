@@ -94,8 +94,9 @@ negative controls intact — a gate that cannot fail proves nothing.
 
 ## Deployment surface
 
-Exactly one port is publicly reachable: the extension lane on `:3802`,
-key-authenticated, serving the single path `/ext`. The agent lane on `:3803`
-is loopback-only and must never be given a public route. The public route is
-declared in `SKILL.md` `http_routes` and applied by zylos-core; do not
-instruct users to hand-edit the Caddyfile. See DESIGN.md §5.
+The key-authenticated extension lane on `:3802` serves the only public path,
+`/ext` behind `/browser-remote`. The private agent lane listens on
+`127.0.0.1:3803` and `run/agent.sock` in the component data directory.
+Declare the extension proxy in `http_routes` and request sandbox Public Web
+access in `sandbox.public_web.routes`. The instance owner approves the route
+in the Dashboard. Zylos Core manages the Caddyfile. See docs/DESIGN.md §5.

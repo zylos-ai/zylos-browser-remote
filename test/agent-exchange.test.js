@@ -2,7 +2,9 @@ import { test, after } from "node:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { dataDir } from "../src/lib/config.js";
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "br-exchange-attachments-"));
+process.env.ZYLOS_DIR = dir;
 process.env.BROWSER_REMOTE_OBS_DIR = dir;
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
 import assert from "node:assert/strict";
@@ -144,7 +146,7 @@ test("a superseded final returns steering on the same task, materializes files a
   assert.equal(result.next.updates[0].message.id, "update-1");
   const resource = result.next.updates[0].message.content[1];
   assert.equal(resource.data, undefined);
-  assert.equal(fs.readFileSync(resource.path, "utf8"), "hi");
+  assert.equal(fs.readFileSync(path.join(dataDir(), resource.path), "utf8"), "hi");
   assert.equal(exchange.states.get("bbbbbbbbbbbb").next.updates, undefined);
   const retry = await exchange.respond("aaaaaaaaaaaa", "r1", {
     kind: "done",
@@ -156,7 +158,7 @@ test("a superseded final returns steering on the same task, materializes files a
     taskId: "task",
     status: "done",
   });
-  assert.equal(fs.existsSync(resource.path), false);
+  assert.equal(fs.existsSync(path.join(dataDir(), resource.path)), false);
 });
 test("exchange arms before acknowledgement, returns fresh state, and preserves a retry receipt", async (t) => {
   const { ext, exchange } = setup(t);
@@ -293,22 +295,22 @@ for (const status of ["done", "blocked", "stopped", "interrupted"])
     };
     const response = await exchange.respond("aaaaaaaaaaaa", "r1", {});
     const second = response.next.execution.screenshot;
-    assert.ok(fs.existsSync(initial.path) && fs.existsSync(second.path));
+    assert.ok(fs.existsSync(path.join(dataDir(), initial.path)) && fs.existsSync(path.join(dataDir(), second.path)));
     // A stale end event must not delete another task's files.
     ext.emit("agent-turn-end", {
       endpointId: "aaaaaaaaaaaa",
       taskId: "old-task",
       status,
     });
-    assert.equal(fs.existsSync(initial.path), true);
+    assert.equal(fs.existsSync(path.join(dataDir(), initial.path)), true);
     ext.emit("agent-turn-end", {
       endpointId: "aaaaaaaaaaaa",
       taskId: "task",
       status,
     });
-    assert.equal(fs.existsSync(initial.path), false);
-    assert.equal(fs.existsSync(second.path), false);
-    assert.equal(fs.existsSync(other.path), true);
+    assert.equal(fs.existsSync(path.join(dataDir(), initial.path)), false);
+    assert.equal(fs.existsSync(path.join(dataDir(), second.path)), false);
+    assert.equal(fs.existsSync(path.join(dataDir(), other.path)), true);
     ext.request = async () => ({ accepted: true });
     const retry = await exchange.respond("aaaaaaaaaaaa", "r1", {});
     assert.equal(
@@ -328,7 +330,7 @@ for (const action of ["disconnect", "replace", "shutdown"])
     else if (action === "replace")
       exchange.ingest(message("new", 1, "new-task"));
     else exchange.close();
-    assert.equal(fs.existsSync(saved.path), false);
+    assert.equal(fs.existsSync(path.join(dataDir(), saved.path)), false);
     assert.throws(() => scope.materialize(file), /task has ended/);
   });
 

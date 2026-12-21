@@ -66,7 +66,7 @@ asymmetric exposure:
 | Lane      | Default address        | Exposure                  | Purpose                                   |
 | --------- | ---------------------- | ------------------------- | ----------------------------------------- |
 | Extension | `127.0.0.1:3802/ext`   | **public**, via Caddy     | Key-authenticated WebSocket for the browser |
-| Agent     | `127.0.0.1:3803`       | loopback only, **never routed** | `/decision`, `/status`, `/monitor/` |
+| Agent     | `127.0.0.1:3803`       | private Unix socket and loopback | `/decision`, `/status`, `/monitor/` |
 
 Both bind the loopback interface. Only the extension lane is proxied to the
 public domain, and it exposes exactly one path (`/ext`). Because Caddy's
@@ -200,7 +200,7 @@ All optional; defaults are correct for a standard Zylos install.
 | `BROWSER_REMOTE_KEY` | Connection key for client-side tooling |
 | `BROWSER_REMOTE_KEYS_FILE` | Override the `keys.json` location |
 | `BROWSER_REMOTE_AGENT_DIR` | Agent working directory for trace/activity |
-| `BROWSER_REMOTE_OBS_DIR` | Observation storage directory |
+| `BROWSER_REMOTE_OBS_DIR` | Observation log directory |
 | `BROWSER_REMOTE_MONITOR` | Enable/disable the monitor UI |
 | `BROWSER_REMOTE_MONITOR_FILE` / `_AGENT_DIR` | Monitor storage overrides |
 | `BROWSER_REMOTE_ACTIVITY` | Enable/disable the activity stream |
@@ -213,7 +213,9 @@ Under `~/zylos/components/browser-remote/` (preserved across upgrades via
 ```
 keys.json          — sha256 digests of connection keys (0600)
 chat-outbox.json   — pending side-panel messages
-observations/      — per-task observation records
+observations/      — download logs
+media/             — task attachments
+run/agent.sock     — private Agent listener (0600)
 logs/              — service logs
 ```
 
@@ -237,11 +239,15 @@ http_routes:
     type: reverse_proxy
     target: 127.0.0.1:3802
     strip_prefix: /browser-remote
+sandbox:
+  public_web:
+    routes: [/browser-remote]
 ```
 
 zylos-core applies this to the Zylos-managed Caddyfile on install and upgrade,
-inside `# BEGIN/END zylos-component:browser-remote` markers. Users should not
-hand-edit the Caddyfile.
+inside `# BEGIN/END zylos-component:browser-remote` markers. In a sandbox, the
+instance owner approves the Public Web route in the Dashboard. The WebSocket
+proxy is available in Core v1.1.0 or later. Core manages the Caddyfile.
 
 **Deployments that predate this declaration** may carry an equivalent
 hand-written block outside the managed markers. Installing or upgrading will
@@ -259,7 +265,7 @@ links and caches nothing. `strip_prefix` is used purely to map
 `/browser-remote/ext` onto the lane's only path, `/ext`.
 
 The component's one HTML surface — the monitor UI — is served on the **agent
-lane**, which is loopback-only and deliberately never proxied, so it is not a
+lane**, which serves only the private Unix socket and loopback, so it is not a
 browser-facing *public* service either.
 
 ## 6. Security

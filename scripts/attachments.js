@@ -1,31 +1,16 @@
 import fs from "fs";
-import os from "os";
 import path from "path";
 import crypto from "crypto";
 import { uploads } from "./uploads.js";
+import { dataDir } from "../src/lib/config.js";
+import { mediaDir } from "../src/lib/media.js";
 
 const ATTACHMENT_CAPABILITY = "attachments-v1";
 const MAX_BYTES = 5_250_000; // Matches the client: 7 MB base64 below the 8 MiB frame cap.
 const MAX_ITEMS = 12; // Includes generated screenshots as well as owner attachments.
 const STORE_BYTES = 128 * 1024 * 1024;
-// Resolved per call, never memoised at module load. Under CommonJS a test could
-// set BROWSER_REMOTE_OBS_DIR in a top-level statement placed above its
-// require()s and be sure the assignment ran first. ESM evaluates every import
-// before any statement in the importing module, so a load-time constant would
-// capture the real ~/zylos/components/browser-remote/observations no matter
-// where the test put the assignment -- and the suite would then read and prune
-// the live component's store instead of its own temp directory.
 function obsDir() {
-  return path.resolve(
-    process.env.BROWSER_REMOTE_OBS_DIR ||
-      path.join(
-        os.homedir(),
-        "zylos",
-        "components",
-        "browser-remote",
-        "observations",
-      ),
-  );
+  return path.resolve(process.env.BROWSER_REMOTE_OBS_DIR || path.join(dataDir(), "observations"));
 }
 const materialized = new WeakSet();
 
@@ -62,7 +47,7 @@ class AttachmentScope {
 
 // Capacity accounting only: files are deleted by their owning task.
 function storedAttachmentBytes() {
-  const dir = obsDir();
+  const dir = mediaDir();
   let names;
   try {
     names = fs.readdirSync(dir);
@@ -247,7 +232,7 @@ function materializeAttachments(result, scope) {
   if (total > MAX_BYTES)
     throw new Error("Attachments exceed the request size limit");
 
-  const dir = obsDir();
+  const dir = mediaDir();
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const stored = storedAttachmentBytes();
   if (total && stored + total > STORE_BYTES)
@@ -266,7 +251,7 @@ function materializeAttachments(result, scope) {
       fs.writeFileSync(file, item.bytes, { mode: 0o600, flag: "wx" });
       created.push(file);
       Object.assign(item.output, {
-        path: file,
+        path: `media/${path.basename(file)}`,
         ...(item.isImage
           ? { imageReadRequired: true }
           : { fileReadRequired: true }),
@@ -296,7 +281,7 @@ function materializeAttachments(result, scope) {
     fs.renameSync(upload.file, file);
     uploads.release(upload);
     created.push(file);
-    Object.assign(item, { path: file, fileReadRequired: true });
+    Object.assign(item, { path: `media/${path.basename(file)}`, fileReadRequired: true });
     materialized.add(item);
   }
   } catch (error) {
@@ -334,7 +319,9 @@ const LOG_MAX_BYTES = 1024 * 1024;
 function logDownloads(items) {
   if (!items.length) return;
   try {
-    const file = path.join(obsDir(), LOG_NAME);
+    const dir = obsDir();
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const file = path.join(dir, LOG_NAME);
     try {
       if (fs.statSync(file).size > LOG_MAX_BYTES) fs.renameSync(file, file + ".1");
     } catch (error) {
@@ -358,9 +345,14 @@ function logDownloads(items) {
   }
 }
 
+function isMaterializedAttachment(value) {
+  return materialized.has(value);
+}
+
 // Older callers and nested {mimeType,data} screenshots remain compatible.
 export {
   materializeAttachments,
+  isMaterializedAttachment,
   materializeAttachments as materializeImages,
   ATTACHMENT_CAPABILITY,
   AttachmentScope,

@@ -7,12 +7,11 @@
 // arguments is both simpler and stronger -- the test now exercises the module
 // that actually ships rather than a re-evaluated copy of its text.
 import http from "http";
+import { agentSocketPath, isSocket, MAX_SOCKET_PATH_BYTES } from "../src/lib/agent-socket.js";
+import { attachmentPath } from "../src/lib/media.js";
 
 function defaultBase() {
-  return (
-    process.env.BROWSER_REMOTE_AGENT_URL ||
-    `http://127.0.0.1:${process.env.BROWSER_REMOTE_AGENT_PORT || 3803}`
-  );
+  return `http://127.0.0.1:${process.env.BROWSER_REMOTE_AGENT_PORT || 3803}`;
 }
 
 /**
@@ -26,12 +25,16 @@ function defaultBase() {
 function createClient(deps = {}) {
   const {
     http: httpImpl = http,
-    base = defaultBase(),
+    base: explicitBase,
     setTimeout: setTimer = setTimeout,
     clearTimeout: clearTimer = clearTimeout,
   } = deps;
 
   function call(method, pathname, body) {
+    const override = explicitBase ?? process.env.BROWSER_REMOTE_AGENT_URL;
+    const base = override || defaultBase();
+    const file = agentSocketPath();
+    const useSocket = !override && Buffer.byteLength(file) <= MAX_SOCKET_PATH_BYTES && isSocket(file);
     return new Promise((resolve, reject) => {
       const url = new URL(pathname, base);
       if (url.hostname !== "127.0.0.1" && url.hostname !== "localhost") {
@@ -48,8 +51,7 @@ function createClient(deps = {}) {
       let timer;
       const req = httpImpl.request(
         {
-          host: url.hostname,
-          port: url.port,
+          ...(useSocket ? { socketPath: file } : { host: url.hostname, port: url.port }),
           path: url.pathname,
           method,
           timeout: 0,
@@ -78,7 +80,11 @@ function createClient(deps = {}) {
             clearTimer(timer);
             let parsed;
             try {
-              parsed = JSON.parse(b);
+              parsed = JSON.parse(b, (_, value) => {
+                const file = attachmentPath(value);
+                if (file) value.path = file;
+                return value;
+              });
             } catch {
               parsed = {
                 ok: false,
@@ -99,13 +105,13 @@ function createClient(deps = {}) {
       if (waitingForExecution) req.once("finish", () => clearTimer(timer));
       req.on("error", (err) => {
         clearTimer(timer);
-        if (err.code === "ECONNREFUSED") {
+        if (err.code === "ECONNREFUSED" || (useSocket && err.code === "ENOENT")) {
           resolve({
             status: 0,
             body: {
               ok: false,
               code: "RELAY_DOWN",
-              message: `relay not listening at ${base} (pm2 status zylos-browser-remote)`,
+              message: `relay not listening at ${useSocket ? file : base} (pm2 status zylos-browser-remote)`,
             },
           });
         } else {
@@ -132,7 +138,7 @@ function createClient(deps = {}) {
   }
 
   return {
-    BASE: base,
+    get BASE() { return explicitBase ?? (process.env.BROWSER_REMOTE_AGENT_URL || defaultBase()); },
     status: () => call("GET", "/status"),
     taskStart: (body) => call("POST", "/task/start", body),
     taskAppend: (body) => call("POST", "/task/append", body),

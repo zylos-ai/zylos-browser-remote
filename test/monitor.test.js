@@ -126,7 +126,7 @@ test("local monitor exposes request/action/completion events, never appears on t
   fs.writeFileSync(logFile, "");
   const relay = await start({
     extPort: 0,
-    agentPort: 0,
+    agentPort: 0, agentSocket: null,
     monitor: true,
     agentMonitorDir: dir,
     agentTraceOptions: {
@@ -339,7 +339,7 @@ test("monitor defaults off and starts no collector even with diagnostic paths co
   const monitorFile = path.join(dir, "monitor.json");
   const relay = await start({
     extPort: 0,
-    agentPort: 0,
+    agentPort: 0, agentSocket: null,
     monitorFile,
     agentMonitorDir: dir,
     agentTraceOptions: {

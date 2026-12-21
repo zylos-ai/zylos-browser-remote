@@ -3,10 +3,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { dataDir } from "../src/lib/config.js";
 import { once } from "node:events";
 import WebSocket from "ws";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "br-input-"));
 process.env.BROWSER_REMOTE_KEY = "ef".repeat(32);
+process.env.ZYLOS_DIR = tmp;
 process.env.BROWSER_REMOTE_OBS_DIR = path.join(tmp, "files");
 process.env.ZYLOS_C4_RECEIVE = path.join(tmp, "receive.js");
 const output = path.join(tmp, "c4.jsonl");
@@ -63,7 +65,7 @@ test("direct input validation bounds content and strips untrusted routing/execut
 test("owner input reaches C4 before the current decision completes and never replaces the browser exchange", async (t) => {
   const relay = await start({
     extPort: 0,
-    agentPort: 0,
+    agentPort: 0, agentSocket: null,
     monitor: true,
     activityEnabled: false,
   });
@@ -163,12 +165,12 @@ test("owner input reaches C4 before the current decision completes and never rep
   }
   const content = deliveries[1][deliveries[1].indexOf("--content") + 1];
   assert.match(content, /replyInputId: u1/);
-  const owner = JSON.parse(content.split("Owner input:\n")[1]);
+  const owner = JSON.parse(content.split("Owner input:\n")[1].split("\n")[0]);
   assert.equal(owner.taskId, "task-a");
   assert.equal(owner.message.content[0].text, "Owner u1 $(literal)");
   const file = owner.message.content[1];
   assert.equal(file.data, undefined);
-  assert.equal(fs.readFileSync(file.path, "utf8"), "hi");
+  assert.equal(fs.readFileSync(path.join(dataDir(), file.path), "utf8"), "hi");
   assert.equal(
     b.frames.some((f) => f.type === "req" || f.type === "agent-input-status"),
     false,
@@ -193,7 +195,7 @@ test("owner input reaches C4 before the current decision completes and never rep
   assert.equal(result.next.execution.observation.tabId, 3);
   assert.equal(fs.readFileSync(output, "utf8").trim().split("\n").length, 3);
   a.send({ type: "agent-turn-end", taskId: "task-a", status: "done" });
-  await waitFor(() => !fs.existsSync(file.path));
+  await waitFor(() => !fs.existsSync(path.join(dataDir(), file.path)));
 });
 
 test("a slow C4 receipt does not serialize later owner input", async (t) => {
@@ -204,7 +206,7 @@ test("a slow C4 receipt does not serialize later owner input", async (t) => {
   const received = [];
   const relay = await start({
     extPort: 0,
-    agentPort: 0,
+    agentPort: 0, agentSocket: null,
     activityEnabled: false,
     onRequest: async (msg) => {
       received.push(msg);

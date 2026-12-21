@@ -77,7 +77,7 @@ test("only an explicit current-turn stop interrupts; duplicate/stale ends and di
   let finish;
   const relay = await start({
     extPort: 0,
-    agentPort: 0,
+    agentPort: 0, agentSocket: null,
     onRequest: async () => ({ ok: true }),
     onStop: (event) => {
       calls.push(event);

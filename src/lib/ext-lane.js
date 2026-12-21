@@ -9,7 +9,7 @@
  * Caddy's strip_prefix forwards EVERY path on this port, so this lane exposes
  * exactly one: /ext, key-authed. Everything else is refused. Whoever learns the
  * public URL can, at most and only with a key, offer to BE a browser. Driving
- * one happens on the agent lane (:3803), which is loopback-only and never routed.
+ * one happens on the agent lane (:3803), which is private and never routed.
  *
  * This lane is a pipe. It does not know what a browser command is, what tabs
  * exist, or which methods are allowed -- all of that lives in the extension,
@@ -18,6 +18,7 @@
  * heartbeat, and bounding the chat envelope.
  */
 
+import { listen } from "./agent-socket.js";
 import http from "http";
 import { buildIdentity } from "./build-identity.js";
 import { createHash } from "node:crypto";
@@ -166,7 +167,7 @@ class ExtLane extends EventEmitter {
   }
 
   listen(port, bind) {
-    return new Promise((resolve) => this.server.listen(port, bind, resolve));
+    return listen(this.server, port, bind);
   }
 
   // ------------------------------------------------------------ lookups

@@ -124,10 +124,10 @@ npm start
 | 入口       | 默认地址             | 用途                                         |
 | ---------- | -------------------- | -------------------------------------------- |
 | 插件连接   | `127.0.0.1:3802/ext` | Key 认证的 WebSocket，通过公网代理供插件连接 |
-| Agent 调用 | `127.0.0.1:3803`     | `/decision`、`/status`，仅 Agent 本机访问    |
+| Agent 调用 | `run/agent.sock`、`127.0.0.1:3803` | `/decision`、`/status`，私有 Agent 入口 |
 
 端口可用 `BROWSER_REMOTE_EXT_PORT` 和 `BROWSER_REMOTE_AGENT_PORT` 调整。
-两者都绑定回环地址。公网仅代理插件入口。
+两个 TCP 端口都绑定回环地址。公网仅代理插件入口。
 
 ## 配置公网入口
 
@@ -157,6 +157,23 @@ handle /browser-remote/* {
 > core 会在站点块末尾追加托管版本，两者并存 —— 配置仍然有效（`caddy
 > validate` 通过，先出现的手工块生效，托管块成为死配置），但应当**删除手工
 > 块**，把这条路由交还给 core 托管。
+
+## Sandbox
+
+Core v1.1.0 or later provides the sandbox Public Web WebSocket route. The
+instance owner approves `/browser-remote` under **Public Web** in the
+Dashboard. The extension connects at `wss://<host>/browser-remote/ext`.
+
+The Agent CLI uses `run/agent.sock` in the component data directory when
+available. The service also listens on `127.0.0.1:3803` for compatibility.
+Both addresses belong to the private Agent lane.
+
+The component stores keys, configuration and task media under
+`$ZYLOS_DIR/components/browser-remote`, with `~/zylos` as the default root.
+Agent CLI responses resolve attachment paths on the caller's host. Attachments
+pushed via C4 from a sandbox require a Core build with
+[sandbox C4 attachment rewriting](https://github.com/zylos-ai/zylos-core/pull/2132).
+Core v1.2.0 does not include that change.
 
 ## 连接 Key
 
@@ -219,8 +236,7 @@ C4 记录每次发送尝试，包含失败与重试；数据库记录不等于�
 
 图片通过连接传输，在 Agent 主机保存为私有文件，然后返回路径供图像工具读取。
 PNG/JPEG/WebP/GIF 按 MIME 与文件头校验；标准输出不携带截图 Base64。
-默认临时目录是 `~/zylos/components/browser-remote/observations`，
-可用 `BROWSER_REMOTE_OBS_DIR` 调整目录。
+临时附件位于组件数据目录的 `media/`。`BROWSER_REMOTE_OBS_DIR` 只控制下载日志位置。
 Attachments and screenshots are scoped to the current task. Completion, Stop,
 task replacement, terminal disconnection or normal service shutdown deletes
 them. A negotiated, eligible `task-resume-v1` transport suspension retains the
@@ -266,7 +282,7 @@ Monitor 的完整诊断记录仍由下面的开关单独控制。
 
 ## 组件配置 `config.json`
 
-**可选。** 不存在时组件按内置默认值运行，行为与从前完全一致 —— 全新安装无需任何
+**可选。** 不存在时组件按内置默认值运行，行为与从前完��一致 —— 全新安装无需任何
 配置即可使用。连接 Key **不是配置**：由 `scripts/key.js` 现签，以 sha256 摘要存在
 `keys.json`，永远不写进 `config.json`。
 

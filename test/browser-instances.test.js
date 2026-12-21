@@ -36,7 +36,7 @@ async function setup(t) {
   const requests = [];
   const relay = await start({
     extPort: 0,
-    agentPort: 0,
+    agentPort: 0, agentSocket: null,
     monitor: true,
     onRequest: async (message) => {
       requests.push(message);

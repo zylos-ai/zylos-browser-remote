@@ -13,6 +13,8 @@ import {
 import { detailParams, detailResult, DETAIL_CAPABILITY } from "./detail-diagnostics.js";
 import { diagnosticParams, diagnosticResult, DIAGNOSTICS_CAPABILITY, DIAGNOSTICS_TIMEOUT_MS } from "./diagnostics.js";
 
+import { listen, listenOnAgentSocket, MAX_SOCKET_PATH_BYTES } from "./agent-socket.js";
+
 const BIND = "127.0.0.1";
 const BODY_LIMIT_BYTES = 256 * 1024; // params can carry a selector list, not a screenshot
 const REQUEST_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/;
@@ -29,6 +31,7 @@ class AgentLane {
   constructor({
     extLane,
     port,
+    socketPath,
     log = () => {},
     monitor = null,
     exchange = null,
@@ -39,6 +42,7 @@ class AgentLane {
   }) {
     this.ext = extLane;
     this.port = port;
+    this.socketPath = socketPath;
     this.log = log;
     this.monitor = monitor;
     this.exchange = exchange;
@@ -49,10 +53,14 @@ class AgentLane {
     this.server = http.createServer((req, res) => this._onHttp(req, res));
   }
 
-  listen() {
-    return new Promise((resolve) =>
-      this.server.listen(this.port, BIND, resolve),
-    );
+  async listen() {
+    if (this.socketPath && Buffer.byteLength(this.socketPath) > MAX_SOCKET_PATH_BYTES) {
+      this.log(`Agent socket path exceeds ${MAX_SOCKET_PATH_BYTES} bytes: ${this.socketPath}. Using loopback only.`);
+    } else if (this.socketPath) {
+      this.socketServer = http.createServer((req, res) => this._onHttp(req, res));
+      await listenOnAgentSocket(this.socketServer, this.socketPath);
+    }
+    await listen(this.server, this.port, BIND);
   }
 
   async _onHttp(req, res) {
@@ -322,6 +330,7 @@ class AgentLane {
   }
 
   close() {
+    this.socketServer?.close();
     this.server.close();
   }
 }

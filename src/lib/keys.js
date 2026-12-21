@@ -22,15 +22,14 @@
  */
 
 import fs from "fs";
-import os from "os";
 import path from "path";
 import crypto from "crypto";
+import { dataDir } from "./config.js";
 
-const DEFAULT_KEYS_FILE = path.join(os.homedir(), 'zylos', 'components', 'browser-remote', 'keys.json');
 const KEY_ID_LEN = 12;
 
 function keysFile() {
-  return process.env.BROWSER_REMOTE_KEYS_FILE || DEFAULT_KEYS_FILE;
+  return process.env.BROWSER_REMOTE_KEYS_FILE || path.join(dataDir(), "keys.json");
 }
 
 function digest(key) {
@@ -190,7 +189,6 @@ function loadKeysFromFileOnly(file) {
 }
 
 export {
-  DEFAULT_KEYS_FILE,
   KEY_ID_LEN,
   keysFile,
   keyIdOf,
